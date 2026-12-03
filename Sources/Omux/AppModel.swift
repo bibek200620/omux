@@ -326,6 +326,13 @@ final class AppModel {
             error = "The project folder is unavailable."
             return
         }
+        OmnixTaskProjects.remember(folder, for: task, preferences: services.preferences)
+        if let existing = workspaces.first(where: {
+            OmnixTaskLink($0.note)?.id == task.id && $0.folder.standardizedFileURL == folder.standardizedFileURL
+        }) {
+            select(existing)
+            return
+        }
         addWorkspace(folder: folder, after: active.id)
         active.note = task.url.absoluteString
         openBrowserURL(task.url, inheritProfile: false)

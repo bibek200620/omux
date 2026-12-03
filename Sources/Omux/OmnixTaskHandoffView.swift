@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct OmnixTaskLink {
     let url: URL
+    let id: UUID
 
     init?(_ value: String) {
         guard let parts = URLComponents(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -13,6 +14,7 @@ struct OmnixTaskLink {
               let rawID = query.first?.value, let id = UUID(uuidString: rawID),
               let taskURL = URL(string: "https://www.omni-x.co.in/tasks?id=\(id.uuidString.lowercased())") else { return nil }
         url = taskURL
+        self.id = id
     }
 }
 
@@ -36,6 +38,11 @@ struct OmnixTaskHandoffView: View {
             Text("Open Omnix Task").font(.headline)
             TextField("Omnix task link", text: $taskLink)
                 .onSubmit(openTask)
+                .onChange(of: taskLink) { _, _ in
+                    guard let task, let match = OmnixTaskProjects.folder(for: task, preferences: model.services.preferences) else { return }
+                    folder = match
+                    folderError = nil
+                }
             if !taskLink.isEmpty && task == nil {
                 Text("Paste the link from an Omnix task’s detail page.").foregroundStyle(.secondary)
             }

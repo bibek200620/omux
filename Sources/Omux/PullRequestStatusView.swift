@@ -1,9 +1,11 @@
+import AppKit
 import SwiftUI
 
 struct PullRequestStatusView: View {
     let workspace: Workspace
     let refresh: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @ViewState private var evidenceCopied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -31,6 +33,16 @@ struct PullRequestStatusView: View {
                 Link("#\(pull.number) \(pull.title ?? "Pull Request")", destination: pull.url)
                     .font(.headline)
                 Text(pull.reviewStatus)
+                if let task = OmnixTaskLink(workspace.note) {
+                    HStack {
+                        Link("Open Omnix Task", destination: task.url)
+                        Button(evidenceCopied ? "Evidence Copied" : "Copy PR and CI Evidence") {
+                            NSPasteboard.general.clearContents()
+                            evidenceCopied = NSPasteboard.general.setString(OmnixTaskProjects.evidence(for: pull),
+                                                                           forType: .string)
+                        }
+                    }
+                }
                 let reviewers = (pull.reviewRequests ?? []).compactMap(\.label)
                 if !reviewers.isEmpty {
                     Text("Review requested from \(reviewers.joined(separator: ", "))")

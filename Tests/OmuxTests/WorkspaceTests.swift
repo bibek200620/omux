@@ -457,3 +457,16 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
     #expect(SavedWorkspace.cleanTemplateCommand("npm test\u{1b}") == nil)
     #expect(SavedWorkspace.cleanTemplateCommand(String(repeating: "a", count: 4097)) == nil)
 }
+
+@MainActor
+@Test func omuxRemembersTheProjectForEachOmnixTask() throws {
+    let suite = "omux.test.task-projects.\(UUID())"
+    let preferences = try #require(UserDefaults(suiteName: suite))
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let task = try #require(OmnixTaskLink("https://www.omni-x.co.in/tasks?id=\(UUID())"))
+    let unrelated = try #require(OmnixTaskLink("https://www.omni-x.co.in/tasks?id=\(UUID())"))
+    let folder = FileManager.default.temporaryDirectory
+    OmnixTaskProjects.remember(folder, for: task, preferences: preferences)
+    #expect(OmnixTaskProjects.folder(for: task, preferences: preferences)?.path == folder.standardizedFileURL.path)
+    #expect(OmnixTaskProjects.folder(for: unrelated, preferences: preferences) == nil)
+}
