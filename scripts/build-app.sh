@@ -25,8 +25,11 @@ fi
 swift build "${swift_args[@]}"
 bin_dir="$(swift build "${swift_args[@]}" --show-bin-path)"
 
-mkdir -p dist
-staging="$(mktemp -d "$PWD/dist/.omux.XXXXXX")"
+output_directory="${OMUX_BUILD_OUTPUT:-$PWD/dist}"
+mkdir -p "$output_directory"
+output_directory="$(cd "$output_directory" && pwd)"
+destination="$output_directory/omux.app"
+staging="$(mktemp -d "$output_directory/.omux.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 app="$staging/omux.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Helpers"
@@ -39,14 +42,15 @@ if [[ -d "$bin_dir/SwiftTerm_SwiftTerm.bundle" ]]; then
     cp -R "$bin_dir/SwiftTerm_SwiftTerm.bundle" "$app/Contents/Resources/"
 fi
 install -m 644 Sources/OmuxSessions/Resources/OmnixAccount.json "$app/Contents/Resources/OmnixAccount.json"
-codesign --force --sign - "$app/Contents/Helpers/omux-pty"
-codesign --force --sign - "$app/Contents/Helpers/omuxctl"
-codesign --force --sign - "$app"
-if [[ -d "dist/omux.app" ]]; then
-    mv "dist/omux.app" "$staging/previous.app"
+signing_identity="${OMUX_CODESIGN_IDENTITY:--}"
+codesign --force --sign "$signing_identity" "$app/Contents/Helpers/omux-pty"
+codesign --force --sign "$signing_identity" "$app/Contents/Helpers/omuxctl"
+codesign --force --sign "$signing_identity" "$app"
+if [[ -d "$destination" ]]; then
+    mv "$destination" "$staging/previous.app"
 fi
-if ! mv "$app" "dist/omux.app"; then
-    if [[ -d "$staging/previous.app" ]]; then mv "$staging/previous.app" "dist/omux.app"; fi
+if ! mv "$app" "$destination"; then
+    if [[ -d "$staging/previous.app" ]]; then mv "$staging/previous.app" "$destination"; fi
     exit 1
 fi
-printf '%s\n' "$PWD/dist/omux.app"
+printf '%s\n' "$destination"

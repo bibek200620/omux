@@ -13,6 +13,8 @@ open dist/omux.app
 
 The first build fetches SwiftTerm through Swift Package Manager. Pass `release` to create an optimized local build. With Xcode selected, run `swift test --build-system native` for the desktop and session tests.
 
+Set `OMUX_BUILD_OUTPUT` to stage a build alongside a running copy. For builds distributed outside the Mac App Store, set `OMUX_CODESIGN_IDENTITY` to your Developer ID Application identity and use the same signing team across releases so macOS can recognize the app across updates.
+
 ## Desktop controls
 
 | Action | Shortcut |
