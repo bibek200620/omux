@@ -14,8 +14,8 @@ final class ShellView: LocalProcessTerminalView {
     var codexActive = false
     var replay: TerminalReplay?
     private var applyingReplay = false
-    private var pendingCodexClick: NSEvent?
-    private var selectsCodexText = false
+    private var pendingTerminalClick: NSEvent?
+    private var selectsLocalText = false
 
     func handleShiftReturn(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
@@ -129,44 +129,60 @@ final class ShellView: LocalProcessTerminalView {
 
     override func mouseDown(with event: NSEvent) {
         onFocus?()
-        selectsCodexText = false
-        if codexActive, allowMouseReporting, getTerminal().mouseMode != .off,
-           event.clickCount == 1, !event.modifierFlags.contains(.shift) {
-            // Wait to distinguish a Codex click from a local text selection.
-            pendingCodexClick = event
+        pendingTerminalClick = nil
+        selectsLocalText = false
+        guard allowMouseReporting, getTerminal().mouseMode != .off,
+              !event.modifierFlags.contains(.option) else {
+            super.mouseDown(with: event)
             return
         }
-        super.mouseDown(with: event)
+        // Terminal applications can copy on mouse release. Keep selection
+        // gestures local even when the application cannot be identified.
+        if event.clickCount == 1, !event.modifierFlags.contains(.shift) {
+            pendingTerminalClick = event
+        } else {
+            selectsLocalText = true
+            withLocalSelection { super.mouseDown(with: event) }
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
-        if pendingCodexClick != nil {
-            selectsCodexText = true
+        if let down = pendingTerminalClick {
+            pendingTerminalClick = nil
+            selectsLocalText = true
+            withLocalSelection {
+                super.mouseDown(with: down)
+                super.mouseDragged(with: down)
+            }
         }
-        guard selectsCodexText else { super.mouseDragged(with: event); return }
-        let reporting = allowMouseReporting
-        allowMouseReporting = false
-        defer { allowMouseReporting = reporting }
-        if let down = pendingCodexClick {
-            pendingCodexClick = nil
-            super.mouseDown(with: down)
+        if selectsLocalText {
+            withLocalSelection { super.mouseDragged(with: event) }
+        } else {
+            super.mouseDragged(with: event)
         }
-        super.mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
-        if let down = pendingCodexClick {
-            pendingCodexClick = nil
+        if let down = pendingTerminalClick {
+            pendingTerminalClick = nil
             super.mouseDown(with: down)
         }
+        if selectsLocalText {
+            withLocalSelection { super.mouseUp(with: event) }
+        } else {
+            super.mouseUp(with: event)
+        }
+    }
+
+    private func withLocalSelection(_ handleEvent: () -> Void) {
         let reporting = allowMouseReporting
-        if selectsCodexText { allowMouseReporting = false }
+        allowMouseReporting = false
         defer { allowMouseReporting = reporting }
-        super.mouseUp(with: event)
+        handleEvent()
     }
 
     override func linefeed(source: Terminal) {
-        if !(selectsCodexText && selection.active) { super.linefeed(source: source) }
+        if !(selectsLocalText && selection.active) { super.linefeed(source: source) }
     }
 }
 

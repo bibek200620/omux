@@ -58,6 +58,8 @@ Open the Files panel on the right to browse the active workspace folder. Its men
 
 Drag an image from Finder onto a local terminal running Codex, or paste a copied screenshot with **⌘V**. Omux sends the image as a terminal paste so the composer can attach it to the draft.
 
+Drag across terminal text to select it, then press **⌘C** to copy. Hold **Option** while dragging to send the drag to a terminal program that uses mouse input.
+
 The in-app browser uses WebKit, searches Google, and accepts local URLs such as `localhost:3000`. Use **Open in Google Chrome** to test the page in installed Chrome. The browser menu also offers **Inspect Page** and importing Netscape-format cookies for the current site into the active profile.
 
 ### Native windows and remote workspaces
