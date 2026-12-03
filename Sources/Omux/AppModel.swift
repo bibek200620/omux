@@ -284,6 +284,15 @@ final class AppModel {
         services.saveTemplates()
     }
 
+    func openAccountTemplate(_ template: PortableWorkspaceTemplate) {
+        var saved = SavedWorkspace(active, retainShells: false)
+        saved.tree = template.layout.tree.localTree(in: active.folder)
+        saved.focusedPaneIndex = template.layout.focusedPaneIndex
+        guard let workspace = makeWorkspace(from: saved, localOnly: true) else { return }
+        workspace.name = template.name
+        insertWorkspace(workspace, after: selectedWorkspaceID)
+    }
+
     func openWorkspaceTemplate(named name: String) {
         guard let layout = workspaceTemplates[name] else { return }
         guard let workspace = makeWorkspace(from: layout) else {
@@ -1163,7 +1172,7 @@ final class AppModel {
         return true
     }
 
-    private func makeWorkspace(from saved: SavedWorkspace) -> Workspace? {
+    private func makeWorkspace(from saved: SavedWorkspace, localOnly: Bool = false) -> Workspace? {
         let folder: URL
         if saved.folder.isFileURL, Self.directoryExists(saved.folder) { folder = saved.folder }
         else if saved.connection != nil { folder = FileManager.default.homeDirectoryForCurrentUser }
@@ -1172,7 +1181,7 @@ final class AppModel {
         let tree = saved.tree.restore(
             terminal: { [self] savedDirectory, terminal in
                 let directory = savedDirectory.isFileURL && Self.directoryExists(savedDirectory) ? savedDirectory : folder
-                return makeTerminal(directory: directory, workspaceID: id, saved: terminal, connection: saved.connection)
+                return makeTerminal(directory: directory, workspaceID: id, saved: terminal, connection: localOnly ? nil : saved.connection)
             },
             workspaceFolder: folder,
             profiles: browserProfiles
@@ -1181,8 +1190,8 @@ final class AppModel {
         workspace.name = saved.name
         workspace.note = saved.note
         workspace.group = saved.group ?? ""
-        workspace.connection = saved.connection
-        if saved.mirrorsTmux == true { workspace.toggleTmuxMirror() }
+        workspace.connection = localOnly ? nil : saved.connection
+        if !localOnly, saved.mirrorsTmux == true { workspace.toggleTmuxMirror() }
         workspace.terminalFontSize = saved.terminalFontSize
         workspace.terminalScrollback = saved.terminalScrollback
         return workspace

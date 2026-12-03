@@ -48,8 +48,8 @@ struct SavedWorkspace: Codable {
     let note: String
     let group: String?
     let connection: WorkspaceConnection?
-    let tree: SavedPaneTree
-    let focusedPaneIndex: Int
+    var tree: SavedPaneTree
+    var focusedPaneIndex: Int
     let terminalFontSize: Int?
     let terminalScrollback: Int?
     var mirrorsTmux: Bool? = nil

@@ -297,6 +297,7 @@ struct BrowserProfilesView: View {
 struct WorkspaceTemplatesView: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @ViewState private var showsAccountTemplates = false
     @ViewState private var name = ""
     @ViewState private var command = ""
     @ViewState private var editingTemplate: String?
@@ -311,7 +312,12 @@ struct WorkspaceTemplatesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Workspace Templates").font(.headline)
+            HStack {
+                Text("Workspace Templates").font(.headline)
+                Spacer()
+                Button("Account Templates…") { showsAccountTemplates = true }
+            }
+            .sheet(isPresented: $showsAccountTemplates) { AccountTemplatesView(model: model) }
             HStack {
                 TextField("Name for current layout", text: $name)
                     .onSubmit(save)
