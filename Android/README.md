@@ -6,7 +6,7 @@ The Android companion connects to a Mac running Omux. It lists available termina
 
 Install JDK 17 or later, Android SDK Platform 36, and Android SDK Platform-Tools. Set `ANDROID_HOME` or configure the SDK path in `Android/local.properties` through Android Studio. On macOS, the default SDK location is usually `$HOME/Library/Android/sdk`.
 
-From this directory:
+Run these commands from the `Android` directory.
 
 ```sh
 ./gradlew :app:assembleDebug

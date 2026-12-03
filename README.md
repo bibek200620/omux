@@ -19,7 +19,7 @@ Omux is a native macOS terminal workspace. Keep a shell, a local web preview, an
 
 ## Build for macOS
 
-Use macOS 14 or later and the Swift 6.2 toolchain or newer. From the repository root:
+Use macOS 14 or later and the Swift 6.2 toolchain or newer. Clone the repository and build the app.
 
 ```sh
 git clone https://github.com/bibek200620/omux.git
