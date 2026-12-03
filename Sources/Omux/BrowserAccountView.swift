@@ -32,6 +32,8 @@ struct BrowserAccountView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if account.needsAuthorization {
                     Button("Verify Account in Chrome") { Task { await account.startSignIn() } }
+                } else if account.needsSessionSave {
+                    Button("Save Sign-In Again", action: account.saveCurrentSession)
                 }
                 Button("Sign Out") { Task { await account.signOut() } }
             case .waitingForChrome:
@@ -83,7 +85,9 @@ struct BrowserAccountView: View {
                     .buttonStyle(.borderedProminent)
                 Text("Continue with Google in Chrome.")
                     .font(.caption).foregroundStyle(.secondary)
-                if account.canRetrySession {
+                if account.needsKeychainAccess {
+                    Button("Unlock Saved Sign-In") { Task { await account.restore(allowInteraction: true) } }
+                } else if account.canRetrySession {
                     Button("Check Saved Session Again") { Task { await account.restore() } }
                 }
                 DisclosureGroup("Supabase Project Settings") { projectFields.padding(.top, 8) }
