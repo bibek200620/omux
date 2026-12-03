@@ -1,6 +1,6 @@
 # Contributing to Omux
 
-Read the [code of conduct](CODE_OF_CONDUCT.md) before participating. Use [GitHub Issues](https://github.com/bibek200620/omux/issues) for bugs and feature requests. Use the [security policy](SECURITY.md) for vulnerabilities.
+Read the [code of conduct](CODE_OF_CONDUCT.md) before participating. Use [GitHub Issues](https://github.com/bibek200620/omux/issues) for bugs and feature requests, [Q&A](https://github.com/bibek200620/omux/discussions/14) for questions, and the [decision log](https://github.com/bibek200620/omux/discussions/13) for design proposals. Use the [security policy](SECURITY.md) for vulnerabilities.
 
 ## Build and test
 
