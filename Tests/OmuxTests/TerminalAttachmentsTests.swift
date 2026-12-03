@@ -3,6 +3,37 @@ import Foundation
 import Testing
 @testable import Omux
 
+private final class PromisedImageReceiver: NSFilePromiseReceiver {
+    override func receivePromisedFiles(
+        atDestination destinationDir: URL,
+        options: [AnyHashable: Any] = [:],
+        operationQueue: OperationQueue,
+        reader: @escaping (URL, (any Error)?) -> Void
+    ) {
+        let file = destinationDir.appending(path: "Dragged image.png")
+        nonisolated(unsafe) let callback = reader
+        operationQueue.addOperation {
+            callback(file, nil)
+        }
+    }
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1))) func terminalAttachmentsDeliverPromisedImagesOnMainActor() async throws {
+    let (files, delivery) = AsyncStream<URL>.makeStream()
+    let receiving = TerminalAttachments.receive([PromisedImageReceiver()]) { file in
+        MainActor.preconditionIsolated()
+        delivery.yield(file)
+        delivery.finish()
+    }
+    try #require(receiving)
+    var iterator = files.makeAsyncIterator()
+    let received = await iterator.next()
+    let file = try #require(received)
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    #expect(file.lastPathComponent == "Dragged image.png")
+}
+
 @MainActor
 @Test func terminalAttachmentsReadFinderFilesAndFrameEachPath() throws {
     let pasteboard = NSPasteboard.withUniqueName()

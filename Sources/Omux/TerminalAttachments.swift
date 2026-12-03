@@ -35,12 +35,13 @@ enum TerminalAttachments {
         return nil
     }
 
-    static func receive(_ promises: [NSFilePromiseReceiver], deliver: @escaping @MainActor (URL) -> Void) -> Bool {
+    static func receive(_ promises: [NSFilePromiseReceiver], deliver: @escaping @MainActor @Sendable (URL) -> Void) -> Bool {
         var receiving = false
         for promise in promises {
             guard let directory = makeTemporaryDirectory() else { continue }
             receiving = true
-            promise.receivePromisedFiles(atDestination: directory, options: [:], operationQueue: promiseQueue) { file, error in
+            // AppKit calls this reader on promiseQueue, outside the main actor.
+            promise.receivePromisedFiles(atDestination: directory, options: [:], operationQueue: promiseQueue) { @Sendable file, error in
                 guard error == nil else { return }
                 Task { @MainActor in deliver(file) }
             }

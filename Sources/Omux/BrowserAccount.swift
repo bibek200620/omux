@@ -16,6 +16,8 @@ final class BrowserAccount {
     private(set) var identity: SupabaseIdentity?
     private(set) var message: String?
     private(set) var canRetrySession = false
+    private(set) var needsKeychainAccess = false
+    private(set) var needsSessionSave = false
     private(set) var needsAuthorization = false
     private(set) var avatar: CGImage?
 
@@ -45,23 +47,28 @@ final class BrowserAccount {
             defaults.set(try JSONEncoder().encode(updated), forKey: Self.projectKey)
             project = updated
             canRetrySession = false
+            needsKeychainAccess = false
             message = nil
         } catch {
             message = error.localizedDescription
         }
     }
 
-    func restore() async {
+    func restore(allowInteraction: Bool = false) async {
         guard phase == .signedOut, let project else { return }
+        // Once a quiet lookup finds a protected session, wait for the user to unlock it.
+        guard allowInteraction || !needsKeychainAccess else { return }
         phase = .checking
         message = nil
         canRetrySession = false
         let keychain = AccountKeychain(project: project)
         do {
-            guard let stored = try keychain.read() else {
+            guard let stored = try keychain.read(allowInteraction: allowInteraction) else {
+                needsKeychainAccess = false
                 phase = .signedOut
                 return
             }
+            needsKeychainAccess = false
             session = stored
             identity = stored.identity
             phase = .signedIn
@@ -73,6 +80,10 @@ final class BrowserAccount {
                     message = "Account access is temporarily unavailable. Your sign-in is saved."
                 }
             }
+        } catch AccountKeychain.AccessError.authorizationRequired {
+            needsKeychainAccess = true
+            message = "Unlock your saved sign-in to reconnect your Omnix devices."
+            phase = .signedOut
         } catch {
             canRetrySession = true
             message = "Couldn’t verify your saved session. \(error.localizedDescription)"
@@ -96,11 +107,26 @@ final class BrowserAccount {
             throw BrowserAuthError.http(status)
         }
         guard phase == .signedIn, self.session?.refreshToken == session.refreshToken else { throw CancellationError() }
-        try AccountKeychain(project: project).write(updated)
         self.session = updated
         needsAuthorization = false
-        message = nil
+        saveSession(updated, project: project, allowInteraction: false)
         return updated
+    }
+
+    func saveCurrentSession() {
+        guard phase == .signedIn, needsSessionSave, let project, let session else { return }
+        saveSession(session, project: project, allowInteraction: true)
+    }
+
+    private func saveSession(_ session: SupabaseAccountSession, project: SupabaseProject, allowInteraction: Bool) {
+        do {
+            try AccountKeychain(project: project).write(session, allowInteraction: allowInteraction)
+            needsSessionSave = false
+            message = nil
+        } catch {
+            needsSessionSave = true
+            message = "Couldn’t save your updated sign-in. You can keep using this session and save it again from Account."
+        }
     }
 
     func startSignIn() async {
@@ -192,6 +218,8 @@ final class BrowserAccount {
             self.session = session
             identity = session.identity
             needsAuthorization = false
+            needsKeychainAccess = false
+            needsSessionSave = false
             message = nil
             phase = .signedIn
             Task { await refreshAvatar() }
@@ -221,6 +249,7 @@ final class BrowserAccount {
         identity = nil
         avatar = nil
         needsAuthorization = false
+        needsSessionSave = false
         do {
             let api = SupabaseAuthAPI(project: project)
             let current = if let refreshing, let updated = try? await refreshing.value { updated }
