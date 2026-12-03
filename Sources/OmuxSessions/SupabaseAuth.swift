@@ -122,7 +122,7 @@ private extension Data {
 }
 
 public enum BrowserAuthError: LocalizedError {
-    case invalidProjectURL, invalidPublicKey, chromeMissing, invalidResponse, http(Int), keychain
+    case invalidProjectURL, invalidPublicKey, chromeMissing, invalidResponse, http(Int), keychain, sessionEnded
 
     public var errorDescription: String? {
         switch self {
@@ -132,6 +132,7 @@ public enum BrowserAuthError: LocalizedError {
         case .invalidResponse: "Supabase returned an unexpected response."
         case .http(let status): "Supabase returned HTTP \(status)."
         case .keychain: "omux couldn’t access the macOS Keychain."
+        case .sessionEnded: "Your saved Omnix session has expired or been revoked."
         }
     }
 }
@@ -163,6 +164,10 @@ public struct SupabaseAuthAPI: Sendable {
         let refresh_token: String
         let expires_in: TimeInterval
         let user: SupabaseIdentity
+    }
+
+    private struct AuthFailure: Decodable {
+        let error_code: String
     }
 
     let project: SupabaseProject
@@ -203,7 +208,8 @@ public struct SupabaseAuthAPI: Sendable {
 
     private func tokens(grant: String, fields: [String: String]) async throws -> SupabaseAccountSession {
         let url = project.endpoint("token", query: [URLQueryItem(name: "grant_type", value: grant)])
-        let data = try await request(url, method: "POST", body: JSONEncoder().encode(fields))
+        let data = try await request(url, method: "POST", body: JSONEncoder().encode(fields),
+                                     refreshing: grant == "refresh_token")
         let response = try JSONDecoder().decode(Tokens.self, from: data)
         guard !response.access_token.isEmpty, !response.refresh_token.isEmpty,
               response.expires_in.isFinite, response.expires_in > 0 else { throw BrowserAuthError.invalidResponse }
@@ -212,7 +218,7 @@ public struct SupabaseAuthAPI: Sendable {
     }
 
     func request(_ url: URL, method: String = "GET", token: String? = nil, body: Data? = nil,
-                 preference: String? = nil) async throws -> Data {
+                 preference: String? = nil, refreshing: Bool = false) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = body
@@ -222,7 +228,14 @@ public struct SupabaseAuthAPI: Sendable {
         if let preference { request.setValue(preference, forHTTPHeaderField: "Prefer") }
         let (data, response) = try await fetch(request)
         guard let response = response as? HTTPURLResponse else { throw BrowserAuthError.invalidResponse }
-        guard (200..<300).contains(response.statusCode) else { throw BrowserAuthError.http(response.statusCode) }
+        if !(200..<300).contains(response.statusCode) {
+            if refreshing, let failure = try? JSONDecoder().decode(AuthFailure.self, from: data),
+               ["refresh_token_already_used", "refresh_token_not_found", "session_expired", "session_not_found"]
+                   .contains(failure.error_code) {
+                throw BrowserAuthError.sessionEnded
+            }
+            throw BrowserAuthError.http(response.statusCode)
+        }
         return data
     }
 }

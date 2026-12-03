@@ -4,6 +4,70 @@ import Foundation
 import Testing
 @testable import Omux
 
+@MainActor
+@Test func desktopAccountKeepsTheSavedRefreshTokenRecoverable() async throws {
+    let suite = "omux.test.account.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let project = try SupabaseProject(url: "https://auth-fixture.supabase.co", publicKey: "sb_publishable_test")
+    defaults.set(try JSONEncoder().encode(project), forKey: "SupabaseProject.v1")
+    let identity = try JSONDecoder().decode(SupabaseIdentity.self,
+        from: Data(#"{"id":"814239be-ace3-469b-b21a-ffac848b1ef3"}"#.utf8))
+    let original = SupabaseAccountSession(accessToken: "old", refreshToken: "saved", expiresAt: .distantPast,
+                                          identity: identity)
+    let updated = SupabaseAccountSession(accessToken: "new", refreshToken: "rotated", expiresAt: .distantPast,
+                                         identity: identity)
+    var saved = original
+    var refreshed: [String] = []
+    let access = BrowserAccount.SessionAccess(
+        read: { _, _ in saved },
+        write: { _, session, allowInteraction in
+            guard allowInteraction else { throw AccountKeychain.AccessError.authorizationRequired }
+            saved = session
+        },
+        refresh: { _, session in
+            refreshed.append(session.refreshToken)
+            return updated
+        }
+    )
+    let account = BrowserAccount(defaults: defaults, sessionAccess: access)
+    await account.restore()
+    #expect(account.phase == .signedIn)
+    #expect(account.needsSessionSave)
+    await #expect(throws: BrowserAuthError.self) { try await account.validSession() }
+    #expect(refreshed == ["saved"])
+    #expect(saved.refreshToken == "saved")
+    account.saveCurrentSession()
+    #expect(saved.refreshToken == "rotated")
+    #expect(!account.needsSessionSave)
+}
+
+@Test func refreshDistinguishesRevocationFromATemporaryHTTPFailure() async throws {
+    let project = try SupabaseProject(url: "https://auth-fixture.supabase.co", publicKey: "sb_publishable_test")
+    let identity = try JSONDecoder().decode(SupabaseIdentity.self,
+        from: Data(#"{"id":"814239be-ace3-469b-b21a-ffac848b1ef3"}"#.utf8))
+    let session = SupabaseAccountSession(accessToken: "expired", refreshToken: "saved", expiresAt: .distantPast,
+                                         identity: identity)
+    for (body, expectedRevocation) in [
+        (#"{"error_code":"refresh_token_not_found"}"#, true),
+        (#"{"message":"Temporary upstream failure"}"#, false)
+    ] {
+        let api = SupabaseAuthAPI(project: project) { request in
+            let response = HTTPURLResponse(url: try #require(request.url), statusCode: 403,
+                                           httpVersion: nil, headerFields: nil)
+            return (Data(body.utf8), try #require(response))
+        }
+        do {
+            _ = try await api.refresh(session)
+            Issue.record("Expected an unsuccessful refresh")
+        } catch BrowserAuthError.sessionEnded {
+            #expect(expectedRevocation)
+        } catch BrowserAuthError.http(403) {
+            #expect(!expectedRevocation)
+        }
+    }
+}
+
 @Test func rejectsServerKeysAndNonProjectOrigins() throws {
     let origin = "https://example-project.supabase.co"
     #expect(try SupabaseProject(url: origin + "/", publicKey: "sb_publishable_test").url.absoluteString == origin)
