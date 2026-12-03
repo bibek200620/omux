@@ -1,0 +1,28 @@
+name: Bug report
+description: Report unexpected behavior in Omux or a companion app.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: App version or commit and operating system
+      placeholder: "Example: Omux at abc1234 on macOS 26.1"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the connection type if the issue involves SSH, tmux, or a phone.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or logs
+      description: Remove pairing links, tokens, account details, and private terminal output before posting.
