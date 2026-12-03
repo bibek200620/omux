@@ -421,10 +421,18 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
         try await Task.sleep(for: .milliseconds(30))
     }
     let pid = try #require(host.shellPID)
+    // The prompt was initially drawn at the view's default width. Resize it
+    // before drawing absolute cursor positions on the same persistent PTY.
+    first.view.setFrameSize(NSSize(width: 1340, height: 600))
+    try firstHub.send(Data("printf '\\033[2J\\033[H\\033[105GOMUX_RIGHT_EDGE\\n'\r".utf8), to: first.id)
+    try #require(await waitForScreen(firstHub, first.id, containing: "OMUX_RIGHT_EDGE"))
     try firstHub.send(Data("printf '\\nOMUX_BEFORE_REOPEN\\n'; read answer; printf '\\nOMUX_AFTER_REOPEN=%s\\n' \"$answer\"\r".utf8),
                       to: first.id)
     try #require(await waitForScreen(firstHub, first.id, containing: "OMUX_BEFORE_REOPEN"))
     let encoded = try JSONEncoder().encode(SavedTerminal(first))
+    let rightEdge = try #require(firstHub.snapshot(for: first.id)?.lines.first {
+        $0.hasPrefix(String(repeating: " ", count: 104) + "OMUX_RIGHT_EDGE")
+    })
     first.detach()
     #expect(firstHub.sessions.isEmpty)
 
@@ -432,9 +440,11 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
     let secondHub = SessionHub()
     let reopened = TerminalSession(directory: folder, workspaceID: UUID(), hub: secondHub,
                                    saved: saved, keepAlive: true, helper: helper)
+    reopened.view.setFrameSize(NSSize(width: 1340, height: 600))
     defer { reopened.close() }
     #expect(reopened.id == first.id)
     try #require(await waitForScreen(secondHub, reopened.id, containing: "OMUX_BEFORE_REOPEN"))
+    #expect(secondHub.snapshot(for: reopened.id)?.lines.contains(rightEdge) == true)
     #expect(reopened.persistence?.shellPID == pid)
     try secondHub.send(Data("confirmed\r".utf8), to: reopened.id)
     #expect(await waitForScreen(secondHub, reopened.id, containing: "OMUX_AFTER_REOPEN=confirmed"))

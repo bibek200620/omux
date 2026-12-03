@@ -16,7 +16,45 @@
 #include <util.h>
 
 enum { ATTACH = 1, INPUT, RESIZE, STOP };
-enum { HISTORY_LIMIT = 1024 * 1024 };
+enum { HISTORY_LIMIT = 1024 * 1024, RESIZE_LIMIT = 4096 };
+// The high bit distinguishes a reply with geometry from the original byte count.
+#define GEOMETRY_REPLY UINT32_C(0x80000000)
+
+typedef struct {
+    uint32_t offset;
+    uint16_t columns, rows;
+} ReplayResize;
+
+typedef struct {
+    uint64_t offset;
+    struct winsize window;
+} Resize;
+
+typedef struct {
+    uint32_t bytes, count;
+    ReplayResize sizes[RESIZE_LIMIT];
+} ReplayHeader;
+
+_Static_assert(sizeof(ReplayResize) == 8, "replay resize records must be eight bytes");
+
+static size_t prepare_replay(ReplayHeader *header, uint64_t start, uint64_t end,
+                             const Resize sizes[], uint64_t next, int geometry) {
+    header->bytes = (uint32_t)(end - start);
+    if (!geometry) return sizeof(header->bytes);
+    header->bytes |= GEOMETRY_REPLY;
+    header->count = 0;
+    uint64_t index = next > RESIZE_LIMIT ? next - RESIZE_LIMIT : 0;
+    // Include the size in effect at the start of the retained bytes.
+    while (index + 1 < next && sizes[(index + 1) % RESIZE_LIMIT].offset <= start) index++;
+    for (; index < next; index++) {
+        Resize size = sizes[index % RESIZE_LIMIT];
+        header->sizes[header->count++] = (ReplayResize){
+            .offset = size.offset > start ? (uint32_t)(size.offset - start) : 0,
+            .columns = size.window.ws_col, .rows = size.window.ws_row
+        };
+    }
+    return sizeof(header->bytes) + sizeof(header->count) + header->count * sizeof(ReplayResize);
+}
 
 typedef struct {
     uint32_t kind;
@@ -109,7 +147,10 @@ static int serve(const char *directory, char *const command[], struct winsize wi
     int viewer_attached = 0;
     uint64_t viewer_id = 0;
     uint64_t end = 0, sent = 0;
-    uint32_t replay_size = 0;
+    ReplayHeader replay;
+    Resize sizes[RESIZE_LIMIT] = {{ .offset = 0, .window = window }};
+    uint64_t next_size = 1;
+    size_t replay_length = 0;
     size_t replay_header = 0;
     int running = control >= 0;
     int shell_open = 1;
@@ -119,7 +160,7 @@ static int serve(const char *directory, char *const command[], struct winsize wi
     size_t queued = 0;
 
     while (running) {
-        int waiting_output = viewer >= 0 && (sent < end || replay_header < sizeof(replay_size));
+        int waiting_output = viewer >= 0 && (sent < end || replay_header < replay_length);
         // A command can exit before the app attaches. Keep its diagnostics
         // available until the first viewer arrives or the poll timeout expires.
         if (!shell_open && !waiting_output && viewer_attached) break;
@@ -157,9 +198,9 @@ static int serve(const char *directory, char *const command[], struct winsize wi
         if (viewer >= 0 && (fds[2].revents & POLLOUT)) {
             const void *data;
             size_t count;
-            if (replay_header < sizeof(replay_size)) {
-                data = (const unsigned char *)&replay_size + replay_header;
-                count = sizeof(replay_size) - replay_header;
+            if (replay_header < replay_length) {
+                data = (const unsigned char *)&replay + replay_header;
+                count = replay_length - replay_header;
             } else {
                 size_t offset = (size_t)(sent % HISTORY_LIMIT);
                 count = HISTORY_LIMIT - offset;
@@ -168,7 +209,7 @@ static int serve(const char *directory, char *const command[], struct winsize wi
             }
             ssize_t written = count ? write(viewer, data, count) : 0;
             if (written > 0) {
-                if (replay_header < sizeof(replay_size)) replay_header += (size_t)written;
+                if (replay_header < replay_length) replay_header += (size_t)written;
                 else sent += (size_t)written;
             } else if (written < 0 && errno != EAGAIN && errno != EINTR) {
                 close(viewer);
@@ -190,10 +231,18 @@ static int serve(const char *directory, char *const command[], struct winsize wi
                     if (next < 0) break;
                     if (viewer >= 0) close(viewer);
                     viewer = next;
-                    viewer_attached = 1;
                     viewer_id = message.client;
                     sent = end > HISTORY_LIMIT ? end - HISTORY_LIMIT : 0;
-                    replay_size = (uint32_t)(end - sent);
+                    int geometry = message.size == GEOMETRY_REPLY;
+                    if (geometry && !viewer_attached) {
+                        // The first viewer must answer live startup queries.
+                        replay.bytes = GEOMETRY_REPLY;
+                        replay.count = 0;
+                        replay_length = sizeof(replay.bytes) + sizeof(replay.count);
+                    } else {
+                        replay_length = prepare_replay(&replay, sent, end, sizes, next_size, geometry);
+                    }
+                    viewer_attached = 1;
                     replay_header = 0;
                     break;
                 }
@@ -210,7 +259,13 @@ static int serve(const char *directory, char *const command[], struct winsize wi
                     break;
                 case RESIZE:
                     if (viewer >= 0 && viewer_id == message.client && shell_open) {
-                        ioctl(master, TIOCSWINSZ, &message.window);
+                        if (ioctl(master, TIOCSWINSZ, &message.window) == 0 &&
+                            (window.ws_col != message.window.ws_col || window.ws_row != message.window.ws_row)) {
+                            uint64_t last = next_size - 1;
+                            if (sizes[last % RESIZE_LIMIT].offset != end) last = next_size++;
+                            sizes[last % RESIZE_LIMIT] = (Resize){ .offset = end, .window = message.window };
+                            window = message.window;
+                        }
                         if (message.size) {
                             pid_t foreground = tcgetpgrp(master);
                             if (foreground > 0) kill(-foreground, SIGWINCH);
@@ -279,13 +334,15 @@ static int read_exact(int fd, void *buffer, size_t size) {
 }
 
 // Restore terminal drawing without replaying clipboard access or desktop notifications.
-static int restore_screen(int reply, uint32_t replay) {
-    unsigned char *bytes = malloc(replay);
+static int restore_screen(int reply, uint32_t replay, ReplayResize sizes[], uint32_t count, int framed) {
+    unsigned char *bytes = malloc(replay ? replay : 1);
     if (!bytes) return -1;
     int result = read_exact(reply, bytes, replay);
     if (result == 0) {
-        size_t out = 0;
-        for (size_t i = 0; i < replay; ) {
+        uint32_t size = 0;
+        size_t out = 0, i = 0;
+        while (i < replay) {
+            while (size < count && sizes[size].offset <= i) sizes[size++].offset = (uint32_t)out;
             size_t osc = i;
             if (bytes[i] == 0x1b && i + 1 < replay && bytes[i + 1] == ']') osc += 2;
             else if (bytes[i] == 0x9d) osc++;
@@ -301,13 +358,19 @@ static int restore_screen(int reply, uint32_t replay) {
                 bytes[out++] = bytes[i++];
             }
         }
-        result = write_all(STDOUT_FILENO, bytes, out);
+        while (size < count) sizes[size++].offset = (uint32_t)out;
+        if (framed) {
+            uint32_t header[] = { (uint32_t)out, count };
+            if (write_all(STDOUT_FILENO, header, sizeof(header)) != 0 ||
+                write_all(STDOUT_FILENO, sizes, count * sizeof(ReplayResize)) != 0) result = -1;
+        }
+        if (result == 0) result = write_all(STDOUT_FILENO, bytes, out);
     }
     free(bytes);
     return result;
 }
 
-static int attach(const char *directory, char *const command[]) {
+static int attach(const char *directory, char *const command[], int framed) {
     struct winsize window = { .ws_row = 24, .ws_col = 80 };
     ioctl(STDIN_FILENO, TIOCGWINSZ, &window);
     int control = open_or_start(directory, command, window);
@@ -322,7 +385,7 @@ static int attach(const char *directory, char *const command[]) {
     }
     int reply = fifo_open(reply_path, O_RDONLY);
     int gate = reply < 0 ? -1 : fifo_open(reply_path, O_WRONLY);
-    Message message = { .kind = ATTACH, .client = client };
+    Message message = { .kind = ATTACH, .client = client, .size = framed ? GEOMETRY_REPLY : 0 };
     struct termios settings;
     if (tcgetattr(STDIN_FILENO, &settings) == 0) {
         cfmakeraw(&settings);
@@ -331,7 +394,7 @@ static int attach(const char *directory, char *const command[]) {
     unsigned char output[8192];
     uint32_t replay;
     if (gate < 0 || control_message(control, &message) != 0 ||
-        read_exact(reply, &replay, sizeof(replay)) != 0 || replay > HISTORY_LIMIT) {
+        read_exact(reply, &replay, sizeof(replay)) != 0) {
         unlink(reply_path);
         if (reply >= 0) close(reply);
         if (gate >= 0) close(gate);
@@ -340,10 +403,21 @@ static int attach(const char *directory, char *const command[]) {
     }
     close(gate);
     unlink(reply_path);
-    if (replay) {
-        if (restore_screen(reply, replay) != 0) { close(reply); close(control); return 1; }
-        tcflush(STDIN_FILENO, TCIFLUSH);
+    uint32_t count = 0;
+    ReplayResize sizes[RESIZE_LIMIT];
+    if (replay & GEOMETRY_REPLY) {
+        replay &= ~GEOMETRY_REPLY;
+        if (!framed || read_exact(reply, &count, sizeof(count)) != 0 || count > RESIZE_LIMIT ||
+            read_exact(reply, sizes, count * sizeof(ReplayResize)) != 0) {
+            close(reply); close(control); return 1;
+        }
     }
+    if (replay > HISTORY_LIMIT ||
+        ((replay || framed) && restore_screen(reply, replay, sizes, count, framed) != 0)) {
+        close(reply); close(control); return 1;
+    }
+    if (replay && !framed) tcflush(STDIN_FILENO, TCIFLUSH);
+    ioctl(STDIN_FILENO, TIOCGWINSZ, &window);
     message = (Message){ .kind = RESIZE, .client = client, .window = window, .size = 1 };
     control_message(control, &message);
 
@@ -355,6 +429,12 @@ static int attach(const char *directory, char *const command[]) {
         int ready = poll(fds, 2, 150);
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0) break;
+        struct winsize updated;
+        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &updated) == 0 && memcmp(&updated, &window, sizeof(window)) != 0) {
+            window = updated;
+            message = (Message){ .kind = RESIZE, .client = client, .window = window };
+            if (control_message(control, &message) != 0) break;
+        }
         // macOS can miss the FIFO hangup when the last writer closes before
         // the first poll. A nonblocking read on timeout still observes EOF.
         if (ready == 0 || (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
@@ -370,12 +450,6 @@ static int attach(const char *directory, char *const command[]) {
             message.size = (uint32_t)count;
             if (control_message(control, &message) != 0) break;
         }
-        struct winsize updated;
-        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &updated) == 0 && memcmp(&updated, &window, sizeof(window)) != 0) {
-            window = updated;
-            message = (Message){ .kind = RESIZE, .client = client, .window = window };
-            if (control_message(control, &message) != 0) break;
-        }
     }
     close(reply);
     close(control);
@@ -388,16 +462,17 @@ int main(int argc, char **argv) {
     umask(077);
     const char *directory = argv[2];
     int is_attach = strcmp(argv[1], "attach") == 0 && argc == 4;
-    int is_launch = strcmp(argv[1], "launch") == 0 && argc >= 4 && argv[3][0] == '/';
+    int framed = strcmp(argv[1], "launch-replay") == 0;
+    int is_launch = (framed || strcmp(argv[1], "launch") == 0) && argc >= 4 && argv[3][0] == '/';
     if (is_attach || is_launch) mkdir(directory, 0700);
     struct stat info;
     if (lstat(directory, &info) != 0 || !S_ISDIR(info.st_mode) ||
         info.st_uid != getuid() || (info.st_mode & 0077)) return 1;
     if (is_attach) {
         char *command[] = {argv[3], "-l", NULL};
-        return attach(directory, command);
+        return attach(directory, command, 0);
     }
-    if (is_launch) return attach(directory, &argv[3]);
+    if (is_launch) return attach(directory, &argv[3], framed);
     if (strcmp(argv[1], "stop") == 0 && argc == 3) {
         int control = control_open(directory);
         if (control < 0) return 0;
