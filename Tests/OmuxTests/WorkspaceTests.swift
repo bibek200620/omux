@@ -447,6 +447,9 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
     #expect(OmnixTaskLink(task + "&redirect=https://example.com") == nil)
     #expect(OmnixTaskLink(task.replacingOccurrences(of: "www.omni-x.co.in", with: "www.omni-x.co.in.example.com")) == nil)
     #expect(OmnixTaskLink("https://www.omni-x.co.in/tasks?id=other") == nil)
+}
+
+@MainActor
 @Test func templateCommandsAcceptOnePrintableShellLine() {
     #expect(SavedWorkspace.cleanTemplateCommand("  npm run dev  ") == "npm run dev")
     #expect(SavedWorkspace.cleanTemplateCommand("  ") == "")
