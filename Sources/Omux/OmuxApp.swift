@@ -263,7 +263,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let consumed = MainActor.assumeIsolated {
                 guard let self else { return false }
                 self.trackShortcuts(event)
-                return self.consumeChord(event)
+                if self.consumeChord(event) { return true }
+                guard event.type == .keyDown, let window = NSApp.keyWindow, window.attachedSheet == nil,
+                      let shell = window.firstResponder as? ShellView else { return false }
+                return shell.handleShiftReturn(event)
             }
             return consumed ? nil : event
         }
