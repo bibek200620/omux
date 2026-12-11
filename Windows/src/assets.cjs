@@ -1,11 +1,14 @@
 const path = require('node:path');
 
 const APP_URL = 'omux://app/index.html';
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
 const resources = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/renderer.js', ['renderer.js', 'text/javascript; charset=utf-8']],
+  ['/xterm.js', ['xterm.js', 'text/javascript; charset=utf-8']],
+  ['/fit.js', ['fit.js', 'text/javascript; charset=utf-8']],
+  ['/xterm.css', ['xterm.css', 'text/css; charset=utf-8']],
   ['/omux-icon.png', ['omux-icon.png', 'image/png']]
 ]);
 

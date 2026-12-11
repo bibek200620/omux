@@ -3,11 +3,23 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const { APP_URL, assetForURL } = require('../src/assets.cjs');
+const { bundleFiles } = require('../scripts/bundle.cjs');
+const { nsisArguments } = require('../scripts/package-windows.cjs');
 const root = path.resolve(__dirname, '..');
+
+test('NSIS receives a payload wildcard with the compiler host path separator', () => {
+  const args = { manifest: 'uninstall.nsh', output: 'setup.exe', version: '0.1.0-preview.1' };
+  const script = fs.readFileSync(path.join(root, 'installer/omux.nsi'), 'utf8');
+  assert.match(script, /^\s*File \/r "\$\{PAYLOAD_FILES\}"$/m);
+  assert.equal(nsisArguments({ ...args, payload: 'D:\\a\\Omux Build\\payload' }, 'win32')[0],
+    '/DPAYLOAD_FILES=D:\\a\\Omux Build\\payload\\*');
+  assert.equal(nsisArguments({ ...args, payload: '/tmp/Omux Build/payload' }, 'darwin')[0],
+    '-DPAYLOAD_FILES=/tmp/Omux Build/payload/*');
+});
 
 function fixture(t) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'omux scaffold '));
@@ -19,6 +31,12 @@ function fixture(t) {
   const artwork = path.join(project, 'docs/branding/omux-icon.png');
   fs.mkdirSync(path.dirname(artwork), { recursive: true });
   fs.copyFileSync(path.resolve(root, '../docs/branding/omux-icon.png'), artwork);
+  const copied = bundleFiles(windows);
+  for (const [name, source] of Object.entries(bundleFiles(root))) {
+    if (!source.includes(`${path.sep}node_modules${path.sep}`)) continue;
+    fs.mkdirSync(path.dirname(copied[name]), { recursive: true });
+    fs.copyFileSync(source, copied[name]);
+  }
   return { windows, artwork };
 }
 
@@ -30,14 +48,14 @@ function build(windows) {
 }
 
 test('build emits the actual local assets in a checkout with spaces and Unicode', t => {
-  const { windows, artwork } = fixture(t);
+  const { windows } = fixture(t);
   const result = build(windows);
   assert.equal(result.status, 0, result.stderr);
-  const expected = ['assets.cjs', 'index.html', 'main.cjs', 'omux-icon.png', 'preload.cjs', 'readiness.cjs', 'renderer.js', 'styles.css'];
+  const files = bundleFiles(windows);
+  const expected = Object.keys(files).sort();
   assert.deepEqual(fs.readdirSync(path.join(windows, 'dist')).sort(), expected);
   for (const name of expected) {
-    const source = name === 'omux-icon.png' ? artwork : path.join(windows, 'src', name);
-    assert.deepEqual(fs.readFileSync(path.join(windows, 'dist', name)), fs.readFileSync(source));
+    assert.deepEqual(fs.readFileSync(path.join(windows, 'dist', name)), fs.readFileSync(files[name]));
   }
 });
 
@@ -79,15 +97,22 @@ async function desktop(options = {}) {
   app.getPath = () => os.tmpdir();
   app.setPath = (name, value) => { events[name] = value; };
   app.whenReady = () => Promise.resolve();
-  app.quit = () => { events.quit = true; };
-  app.exit = code => { events.exit = code; };
+  app.quit = () => {
+    let prevented = false;
+    app.emit('before-quit', { preventDefault() { prevented = true; } });
+    if (!prevented) {
+      events.quit = true;
+      app.emit('quit');
+    }
+  };
+  app.exit = code => { events.exit = code; app.emit('quit'); };
   class Window extends EventEmitter {
     constructor(configuration) {
       super(); events.configuration = configuration; events.window = this;
       this.webContents = new EventEmitter();
       this.webContents.setWindowOpenHandler = handler => { events.openWindow = handler; };
       this.webContents.executeJavaScript = async () => ({
-        url: APP_URL, title: 'Omux', heading: 'Welcome to Omux', status: 'Desktop preview ready.',
+        url: APP_URL, title: 'Omux', heading: 'Omux', status: 'Desktop preview ready.',
         runtime: 'Electron fixture', platform: 'win32', electronVersion: 'fixture',
         logoLoaded: true, stylesLoaded: true, nodeExposed: false, ...options.readiness
       });
@@ -120,6 +145,7 @@ async function desktop(options = {}) {
       if (name === 'electron') return electron;
       if (name === './assets.cjs') return require('../src/assets.cjs');
       if (name === './readiness.cjs') return require('../src/readiness.cjs');
+      if (name === './desktop-workspace.cjs') return { attachWorkspace: () => options.stopWorkspace };
       if (name === 'node:fs/promises' && options.failResource) {
         return { readFile: async () => { throw new Error('fixture missing asset'); } };
       }
@@ -160,6 +186,31 @@ test('desktop boundary isolates the renderer and denies navigation and permissio
   assert.equal(events.quit, true);
 });
 
+test('desktop defers repeated quit requests until the terminals exit', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  let stops = 0;
+  const { app, events } = await desktop({ stopWorkspace: () => { stops++; return promise; } });
+  const quitting = once(app, 'quit');
+  app.emit('window-all-closed');
+  app.quit();
+  assert.equal(stops, 1);
+  assert.equal(events.quit, undefined);
+  resolve();
+  await quitting;
+  assert.equal(events.quit, true);
+  assert.equal(events.exit, undefined);
+});
+
+test('desktop reports a failed shutdown if terminal exits do not arrive', async () => {
+  const { app, events } = await desktop({ stopWorkspace: () => new Promise(() => {}) });
+  const quitting = once(app, 'quit');
+  app.quit();
+  events.timeout();
+  await quitting;
+  assert.equal(events.exit, 1);
+  assert.equal(events.quit, undefined);
+});
+
 test('page startup failure names the failed step and exits unsuccessfully', async () => {
   const { events } = await desktop({ failLoad: true });
   assert.equal(events.shown, undefined);
@@ -195,17 +246,23 @@ test('missing bundled resources produce an actionable fatal error', async () => 
   assert.match(events.dialog.message, /Load bundled asset: fixture missing asset/);
 });
 
-test('preload exposes only static runtime metadata', () => {
+test('preload exposes only workspace and terminal operations', () => {
   let bridge;
+  const calls = [];
   vm.runInNewContext(fs.readFileSync(path.join(root, 'src/preload.cjs'), 'utf8'), {
     require: name => {
       assert.equal(name, 'electron');
-      return { contextBridge: { exposeInMainWorld(name, value) { bridge = { name, value }; } } };
+      return {
+        contextBridge: { exposeInMainWorld(name, value) { bridge = { name, value }; } },
+        ipcRenderer: { invoke: (...args) => calls.push(args) }
+      };
     },
     process: { platform: 'win32', versions: { electron: 'fixture' } }
   });
   assert.equal(bridge.name, 'omux');
-  assert.deepEqual(Object.keys(bridge.value).sort(), ['electronVersion', 'platform']);
+  assert.deepEqual(Object.keys(bridge.value).sort(), ['electronVersion', 'platform', 'terminal', 'workspace']);
+  bridge.value.terminal.write('fixture', 'echo hello');
+  assert.deepEqual(calls, [['terminal:write', 'fixture', 'echo hello']]);
   assert.equal(Object.isFrozen(bridge.value), true);
 });
 
@@ -226,6 +283,7 @@ test('launcher requests a visible desktop process and removes inherited Node mod
     require: name => {
       if (name === 'electron') return 'fixture-electron.exe';
       if (name === 'node:fs') return { existsSync: () => true };
+      if (name === './bundle.cjs') return require('../scripts/bundle.cjs');
       if (name === 'node:child_process') return { spawn: (_file, _args, value) => { options = value; return child; } };
       return require(name);
     },

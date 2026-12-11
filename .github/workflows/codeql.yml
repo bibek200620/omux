@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - language: swift
-            runner: macos-26
+            runner: macos-26-intel
           - language: java-kotlin
             runner: ubuntu-24.04
     steps:
