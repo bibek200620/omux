@@ -2,6 +2,7 @@ const path = require('node:path');
 
 function bundleFiles(root) {
   const app = [
+    'local-preview.cjs', 'local-preview.js', 'local-preview-smoke.cjs',
     'main.cjs', 'assets.cjs', 'readiness.cjs', 'desktop-workspace.cjs', 'workspace.cjs', 'terminal.cjs',
     'preview-smoke.cjs', 'preload.cjs', 'index.html', 'renderer.js', 'styles.css'
   ];

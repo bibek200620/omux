@@ -1,10 +1,11 @@
-const { app, BrowserWindow, dialog, ipcMain, protocol, session } = require('electron');
+const { app, BrowserWindow, WebContentsView, dialog, ipcMain, protocol, session } = require('electron');
 const { readFile } = require('node:fs/promises');
 const { setImmediate: nextTurn } = require('node:timers/promises');
 const path = require('node:path');
 const { APP_URL, CSP, assetForURL } = require('./assets.cjs');
 const { READINESS_SCRIPT, READY_MARKER, assertDesktopReady } = require('./readiness.cjs');
 const { attachWorkspace } = require('./desktop-workspace.cjs');
+const { createLocalPreview } = require('./local-preview.cjs');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'omux', privileges: { standard: true, secure: true, supportFetchAPI: true } }
@@ -94,7 +95,8 @@ async function openWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('will-redirect', event => event.preventDefault());
-  stopWorkspace = attachWorkspace({ ipcMain, dialog, window, userData: app.getPath('userData') });
+  const preview = createLocalPreview({ window, session, WebContentsView });
+  stopWorkspace = attachWorkspace({ ipcMain, dialog, window, userData: app.getPath('userData'), preview });
   window.webContents.on('preload-error', (_event, _file, error) => failStartup('Load preload', error));
   window.webContents.on('render-process-gone', (_event, details) => failStartup('Run renderer', new Error(details.reason)));
   window.on('closed', () => { window = null; });
@@ -118,7 +120,9 @@ async function openWindow() {
     console.log(READY_MARKER);
     if (process.env.OMUX_USER_DATA_DIR && process.argv.includes('--verify-preview')) {
       try {
-        await require('./preview-smoke.cjs').verifyPreview(window);
+        const localPreview = process.env.OMUX_VERIFY_RESTORE !== '1' &&
+          await require('./local-preview-smoke.cjs').verifyLocalPreview(window);
+        await require('./preview-smoke.cjs').verifyPreview(window, localPreview);
         window.close();
       } catch (error) {
         console.error('[Omux preview test]', error);

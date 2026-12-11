@@ -24,10 +24,10 @@ function Test-InstalledPreview([string]$Executable, [string]$Record) {
         -RedirectStandardOutput "$directory/$Record.out.log" -RedirectStandardError "$directory/$Record.err.log"
     if (-not $program.WaitForExit(120000)) {
         taskkill.exe /F /T /PID $program.Id
-        throw 'The installed app did not finish its native Windows checks in 120 seconds.'
+        throw "The installed app did not finish $Record in 120 seconds."
     }
     if ($program.ExitCode -ne 0 -or -not (Test-Path (Join-Path $data $Record))) {
-        throw "The installed app failed its native Windows checks (exit $($program.ExitCode))."
+        throw "The installed app failed $Record (exit $($program.ExitCode))."
     }
     Get-Content (Join-Path $data $Record) -Raw | ConvertFrom-Json
 }
@@ -59,6 +59,7 @@ try {
     $env:OMUX_USER_DATA_DIR = $data
     $env:OMUX_VERIFY_RESTORE = '0'
     $first = Test-InstalledPreview $executable 'preview-check.json'
+    if ($first.localPreview -ne $true) { throw 'The local web preview smoke test did not pass.' }
     $env:OMUX_VERIFY_RESTORE = '1'
     $restored = Test-InstalledPreview $executable 'restore-check.json'
     if ($first.arch -ne 'x64' -or -not $restored.restored) { throw 'Expected x64 and a restored workspace.' }
@@ -75,6 +76,7 @@ try {
     @{
         os = $os.Caption; build = $os.BuildNumber; architecture = $first.arch
         electron = $first.electron; installed = $true; restored = $true; uninstalled = $true
+        localWebPreview = $first.localPreview
         preservedWorkspace = $true; signing = (Get-AuthenticodeSignature -FilePath $Installer).Status.ToString()
         installer = (Split-Path -Leaf $Installer); sha256 = (Get-FileHash -LiteralPath $Installer).Hash
         commit = $env:GITHUB_SHA; runId = $env:GITHUB_RUN_ID

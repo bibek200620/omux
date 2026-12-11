@@ -6,6 +6,7 @@ const resources = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/renderer.js', ['renderer.js', 'text/javascript; charset=utf-8']],
+  ['/local-preview.js', ['local-preview.js', 'text/javascript; charset=utf-8']],
   ['/xterm.js', ['xterm.js', 'text/javascript; charset=utf-8']],
   ['/fit.js', ['fit.js', 'text/javascript; charset=utf-8']],
   ['/xterm.css', ['xterm.css', 'text/css; charset=utf-8']],

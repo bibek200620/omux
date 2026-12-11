@@ -9,6 +9,7 @@
   <script src="xterm.js" defer></script>
   <script src="fit.js" defer></script>
   <script src="renderer.js" defer></script>
+  <script src="local-preview.js" defer></script>
 </head>
 <body>
   <header>
@@ -16,6 +17,7 @@
     <h1>Omux</h1>
     <button id="open-folder" type="button">Open Folder…</button>
     <span id="folder">Home</span>
+    <button id="show-preview" type="button" aria-controls="local-preview" aria-expanded="false">Web Preview</button>
   </header>
   <div class="toolbar">
     <nav id="tabs" aria-label="Workspace tabs"></nav>
@@ -31,5 +33,15 @@
   </div>
   <main id="panes" aria-label="Terminal panes"></main>
   <footer><span id="status" role="status">Loading workspace…</span><span id="runtime"></span></footer>
+  <aside id="local-preview" aria-label="Local web preview" hidden>
+    <form id="preview-address">
+      <input id="preview-url" type="url" aria-label="Local server address" placeholder="http://localhost:3000" required>
+      <button type="submit">Open</button>
+      <button id="reload-preview" type="button" disabled>Reload</button>
+      <button id="close-preview" type="button">Close</button>
+    </form>
+    <div id="preview-status" role="status" hidden></div>
+    <div id="preview-surface"></div>
+  </aside>
 </body>
 </html>

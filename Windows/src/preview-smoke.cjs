@@ -83,12 +83,12 @@ async function exerciseLayout(restoring) {
   return { restored: false };
 }
 
-async function verifyPreview(window) {
+async function verifyPreview(window, localPreview) {
   const restoring = process.env.OMUX_VERIFY_RESTORE === '1';
   const contents = window.webContents;
   const result = await contents.executeJavaScript(`(${exerciseLayout.toString()})(${restoring})`, true);
   const file = path.join(process.env.OMUX_USER_DATA_DIR, restoring ? 'restore-check.json' : 'preview-check.json');
-  await writeFile(file, JSON.stringify({ ...result, electron: process.versions.electron, arch: process.arch }));
+  await writeFile(file, JSON.stringify({ ...result, localPreview, electron: process.versions.electron, arch: process.arch }));
   console.log('[Omux preview test] PASS', file);
 }
 
