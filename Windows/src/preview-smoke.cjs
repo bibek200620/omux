@@ -30,11 +30,17 @@ async function exerciseLayout(restoring) {
     panes().every(pane => pane.dataset.state === 'running'));
   const first = panes()[0];
   if (restoring) {
-    if (first.dataset.profile !== 'powershell' || panes()[1].dataset.profile !== 'cmd' ||
-        active() !== panes()[1] || find('.divider')?.getAttribute('aria-valuenow') !== '55') {
+    const second = panes()[1];
+    if (first.dataset.profile !== 'powershell' || second.dataset.profile !== 'cmd' ||
+        active() !== second || find('.divider')?.getAttribute('aria-valuenow') !== '55') {
       throw new Error('The saved split, selection, and shell profiles were not restored.');
     }
     if (output(first).includes('OMUX-PS-READY')) throw new Error('A restored shell displayed old output.');
+    input(first, "Write-Output ('OMUX-'+'RESTORED-PS'); Start-Sleep -Seconds 60");
+    input(second, 'echo OMUX-RESTORED-^CMD');
+    await waitFor('Receive output from both restored shells before closing the window', () =>
+      output(first).includes('OMUX-RESTORED-PS') && output(second).includes('OMUX-RESTORED-CMD') &&
+      panes().every(pane => pane.dataset.state === 'running'));
     return { restored: true };
   }
 

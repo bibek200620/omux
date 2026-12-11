@@ -1,5 +1,6 @@
 const { app, BrowserWindow, dialog, ipcMain, protocol, session } = require('electron');
 const { readFile } = require('node:fs/promises');
+const { setImmediate: nextTurn } = require('node:timers/promises');
 const path = require('node:path');
 const { APP_URL, CSP, assetForURL } = require('./assets.cjs');
 const { READINESS_SCRIPT, READY_MARKER, assertDesktopReady } = require('./readiness.cjs');
@@ -13,6 +14,8 @@ app.setName('Omux');
 app.setAppUserModelId('in.co.omni-x.omux');
 app.setPath('userData', process.env.OMUX_USER_DATA_DIR || path.join(app.getPath('appData'), 'Omux'));
 let window;
+let stopWorkspace;
+let quitting = false;
 let failing = false;
 let startupTimer;
 
@@ -28,7 +31,34 @@ function failStartup(step, error) {
   const message = `${step}: ${error.message || String(error)}\n\n${recovery}`;
   console.error(`[Omux startup] ${message}`);
   dialog.showErrorBox('Omux could not start', message);
-  app.exit(1);
+  void quit(1);
+}
+
+async function quit(exitCode = 0) {
+  if (quitting) return;
+  quitting = true;
+  if (stopWorkspace) {
+    let timer;
+    try {
+      await Promise.race([
+        stopWorkspace(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Terminals did not exit within 10 seconds.')), 10_000);
+        })
+      ]);
+      // Let pending native exit callbacks run before Electron tears down Node.
+      await nextTurn();
+      console.log('[Omux shutdown] All terminals closed.');
+    } catch (error) {
+      console.error('[Omux shutdown]', error);
+      exitCode = 1;
+    } finally {
+      clearTimeout(timer);
+      stopWorkspace = undefined;
+    }
+  }
+  if (exitCode) app.exit(exitCode);
+  else app.quit();
 }
 
 async function openWindow() {
@@ -64,7 +94,7 @@ async function openWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('will-redirect', event => event.preventDefault());
-  attachWorkspace({ ipcMain, dialog, window, userData: app.getPath('userData') });
+  stopWorkspace = attachWorkspace({ ipcMain, dialog, window, userData: app.getPath('userData') });
   window.webContents.on('preload-error', (_event, _file, error) => failStartup('Load preload', error));
   window.webContents.on('render-process-gone', (_event, details) => failStartup('Run renderer', new Error(details.reason)));
   window.on('closed', () => { window = null; });
@@ -92,8 +122,7 @@ async function openWindow() {
         window.close();
       } catch (error) {
         console.error('[Omux preview test]', error);
-        window.destroy();
-        app.exit(1);
+        await quit(1);
       }
     }
   }
@@ -101,3 +130,8 @@ async function openWindow() {
 
 app.whenReady().then(openWindow).catch(error => failStartup('Create desktop window', error));
 app.on('window-all-closed', () => app.quit());
+app.on('before-quit', event => {
+  if (!stopWorkspace) return;
+  event.preventDefault();
+  void quit();
+});

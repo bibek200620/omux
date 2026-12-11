@@ -9,6 +9,12 @@ function attachWorkspace({ ipcMain, dialog, window, userData }) {
   const file = path.join(userData, 'workspace-v1.json');
   let workspace = loadWorkspace(file);
   let choosingFolder = false;
+  let stopping = false;
+  function stop() {
+    stopping = true;
+    return terminals.closeAll();
+  }
+
   const handlers = {
     'workspace:read': () => workspace,
     'workspace:save': data => {
@@ -18,13 +24,13 @@ function attachWorkspace({ ipcMain, dialog, window, userData }) {
       workspace = saved;
     },
     'workspace:open': async () => {
-      if (choosingFolder) return null;
+      if (choosingFolder || stopping) return null;
       choosingFolder = true;
       try {
         const options = { title: 'Open Project Folder', properties: ['openDirectory'] };
         if (workspace.folder && isDirectory(workspace.folder)) options.defaultPath = workspace.folder;
         const { canceled, filePaths } = await dialog.showOpenDialog(window, options);
-        if (canceled || owner.isDestroyed()) return null;
+        if (canceled || stopping || owner.isDestroyed()) return null;
         const [folder] = filePaths;
         if (!folder || !isDirectory(folder)) throw new Error('That folder is unavailable. Choose another folder.');
         if (folder === workspace.folder) return null;
@@ -34,7 +40,7 @@ function attachWorkspace({ ipcMain, dialog, window, userData }) {
             detail: 'Opening a different folder closes the current terminals.',
             buttons: ['Cancel', 'Open Folder'], cancelId: 0, defaultId: 0
           });
-          if (choice.response !== 1 || owner.isDestroyed()) return null;
+          if (choice.response !== 1 || stopping || owner.isDestroyed()) return null;
         }
         const next = freshWorkspace(folder);
         saveWorkspace(file, next);
@@ -45,7 +51,10 @@ function attachWorkspace({ ipcMain, dialog, window, userData }) {
         choosingFolder = false;
       }
     },
-    'terminal:start': request => terminals.start(request, workspace.folder),
+    'terminal:start': request => {
+      if (stopping) throw new Error('The workspace is closing.');
+      return terminals.start(request, workspace.folder);
+    },
     'terminal:write': (id, value) => terminals.write(id, value),
     'terminal:resize': (id, cols, rows) => terminals.resize(id, cols, rows),
     'terminal:close': id => terminals.close(id)
@@ -59,10 +68,11 @@ function attachWorkspace({ ipcMain, dialog, window, userData }) {
     });
   }
   window.once('closed', () => {
-    terminals.closeAll();
+    stop();
     for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
   });
-  owner.once('render-process-gone', () => terminals.closeAll());
+  owner.once('render-process-gone', stop);
+  return stop;
 }
 
 module.exports = { attachWorkspace };

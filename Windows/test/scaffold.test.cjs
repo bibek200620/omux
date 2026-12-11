@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, once } = require('node:events');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const { APP_URL, assetForURL } = require('../src/assets.cjs');
@@ -97,8 +97,15 @@ async function desktop(options = {}) {
   app.getPath = () => os.tmpdir();
   app.setPath = (name, value) => { events[name] = value; };
   app.whenReady = () => Promise.resolve();
-  app.quit = () => { events.quit = true; };
-  app.exit = code => { events.exit = code; };
+  app.quit = () => {
+    let prevented = false;
+    app.emit('before-quit', { preventDefault() { prevented = true; } });
+    if (!prevented) {
+      events.quit = true;
+      app.emit('quit');
+    }
+  };
+  app.exit = code => { events.exit = code; app.emit('quit'); };
   class Window extends EventEmitter {
     constructor(configuration) {
       super(); events.configuration = configuration; events.window = this;
@@ -138,7 +145,7 @@ async function desktop(options = {}) {
       if (name === 'electron') return electron;
       if (name === './assets.cjs') return require('../src/assets.cjs');
       if (name === './readiness.cjs') return require('../src/readiness.cjs');
-      if (name === './desktop-workspace.cjs') return { attachWorkspace() {} };
+      if (name === './desktop-workspace.cjs') return { attachWorkspace: () => options.stopWorkspace };
       if (name === 'node:fs/promises' && options.failResource) {
         return { readFile: async () => { throw new Error('fixture missing asset'); } };
       }
@@ -177,6 +184,31 @@ test('desktop boundary isolates the renderer and denies navigation and permissio
   assert.equal((await events.resource({ method: 'POST', url: APP_URL })).status, 405);
   app.emit('window-all-closed');
   assert.equal(events.quit, true);
+});
+
+test('desktop defers repeated quit requests until the terminals exit', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  let stops = 0;
+  const { app, events } = await desktop({ stopWorkspace: () => { stops++; return promise; } });
+  const quitting = once(app, 'quit');
+  app.emit('window-all-closed');
+  app.quit();
+  assert.equal(stops, 1);
+  assert.equal(events.quit, undefined);
+  resolve();
+  await quitting;
+  assert.equal(events.quit, true);
+  assert.equal(events.exit, undefined);
+});
+
+test('desktop reports a failed shutdown if terminal exits do not arrive', async () => {
+  const { app, events } = await desktop({ stopWorkspace: () => new Promise(() => {}) });
+  const quitting = once(app, 'quit');
+  app.quit();
+  events.timeout();
+  await quitting;
+  assert.equal(events.exit, 1);
+  assert.equal(events.quit, undefined);
 });
 
 test('page startup failure names the failed step and exits unsuccessfully', async () => {

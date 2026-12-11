@@ -28,6 +28,7 @@ function validSize(cols, rows) {
 
 function terminalSessions(owner, { spawn = (...args) => require('node-pty').spawn(...args), shell = resolveShell } = {}) {
   const live = new Map();
+  const pendingExits = new Set();
   function close(id) {
     const entry = live.get(id);
     if (!entry) return;
@@ -51,15 +52,22 @@ function terminalSessions(owner, { spawn = (...args) => require('node-pty').spaw
       });
       const entry = { process: term, cols, rows };
       live.set(id, entry);
+      const { promise: exited, resolve } = Promise.withResolvers();
+      pendingExits.add(exited);
       const send = (event, value) => {
         if (live.get(id) === entry && !owner.isDestroyed()) owner.send(event, id, value);
       };
       try {
-        term.onData(data => send('terminal:output', data));
         term.onExit(({ exitCode }) => {
-          send('terminal:exit', exitCode);
-          if (live.get(id) === entry) live.delete(id);
+          try {
+            send('terminal:exit', exitCode);
+          } finally {
+            if (live.get(id) === entry) live.delete(id);
+            pendingExits.delete(exited);
+            resolve();
+          }
         });
+        term.onData(data => send('terminal:output', data));
       } catch (error) {
         close(id);
         throw error;
@@ -81,6 +89,7 @@ function terminalSessions(owner, { spawn = (...args) => require('node-pty').spaw
     close,
     closeAll() {
       for (const id of live.keys()) close(id);
+      return Promise.all(pendingExits);
     }
   };
 }
