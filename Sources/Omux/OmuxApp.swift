@@ -208,14 +208,12 @@ private struct WorkspaceCommands: Commands {
         CommandMenu("Notifications") {
             Button("Agent Inbox…") { model.showsAgentInbox = true }
                 .keyboardShortcut(shortcut(.agentInbox))
-            Button("Show Terminal Alerts") { model.showsNotifications = true }
+            Button("Show Notifications") { model.showsNotifications.toggle() }
                 .keyboardShortcut(shortcut(.notifications))
-            Button("Jump to Latest Alert") {
-                if let alert = model.terminalAlerts.first { model.openAlert(alert) }
-            }
-            .disabled(model.terminalAlerts.isEmpty)
-            Button("Clear Terminal Alerts", action: model.clearAlerts)
-                .disabled(model.terminalAlerts.isEmpty)
+            Button("Jump to Latest Alert", action: model.jumpToLatestAlert)
+                .disabled(model.latestOpenableAlert == nil)
+            Button("Clear All Notifications", action: model.clearAlerts)
+                .disabled(model.notificationHistory.isEmpty)
         }
         CommandMenu("History") {
             Button("Recently Closed…") { model.showsRecentlyClosed = true }
@@ -344,7 +342,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .focusBack: model.goBack()
         case .focusForward: model.goForward()
         case .recentlyClosed: model.showsRecentlyClosed = true
-        case .notifications: model.showsNotifications = true
+        case .notifications: model.showsNotifications.toggle()
         case .agentInbox: model.showsAgentInbox = true
         case .taskManager: model.showsTaskManager = true
         case .tmuxMirror: workspace.toggleTmuxMirror()
@@ -371,6 +369,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   self?.model?.showsNotifications == false else { return }
             self?.model?.showsShortcutHints = true
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        windows?.resumeAccount()
     }
 
     func applicationWillResignActive(_ notification: Notification) {

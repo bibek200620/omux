@@ -1,7 +1,69 @@
 import Foundation
+import Network
 @testable import OmuxSessions
 import Testing
 @testable import Omux
+
+@MainActor
+@Test func idleRemotePeerStaysConnectedAndStillTimesOutAnIncompleteFrame() async throws {
+    @MainActor
+    final class PeerState {
+        var port: NWEndpoint.Port?
+        var peer: RemotePeer?
+        var received: Data?
+        var closedWith: (any Error)?
+    }
+
+    let parameters = NWParameters.tcp
+    parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    let listener = try NWListener(using: parameters)
+    let frameReadTimeout: Duration = .milliseconds(300)
+    let server = PeerState()
+    listener.stateUpdateHandler = { [weak listener] state in
+        MainActor.assumeIsolated {
+            if case .ready = state { server.port = listener?.port }
+        }
+    }
+    listener.newConnectionHandler = { [server] connection in
+        MainActor.assumeIsolated { [server] in
+            let peer = RemotePeer(connection, requiresTLS: false, frameReadTimeout: frameReadTimeout)
+            peer.enforcesReadDeadlines = true
+            peer.onFrame = { [weak server] in server?.received = $0 }
+            peer.onClose = { [weak server] in server?.closedWith = $0 }
+            server.peer = peer
+            peer.start()
+        }
+    }
+    listener.start(queue: .main)
+    defer {
+        listener.cancel()
+        server.peer?.close()
+    }
+    for _ in 0..<100 where server.port == nil { try await Task.sleep(for: .milliseconds(20)) }
+    let port = try #require(server.port)
+    let connection = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+    connection.start(queue: .main)
+    defer { connection.cancel() }
+    connection.send(content: Data("first\n".utf8), completion: .contentProcessed { _ in })
+    for _ in 0..<100 where server.received == nil { try await Task.sleep(for: .milliseconds(20)) }
+    try #require(server.received == Data("first".utf8))
+
+    try await Task.sleep(for: frameReadTimeout * 2)
+    #expect(server.closedWith == nil)
+    let second = Data("second".utf8)
+    connection.send(content: second + Data([10]), completion: .contentProcessed { _ in })
+    for _ in 0..<100 where server.received != second { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(server.received == second)
+
+    try await Task.sleep(for: frameReadTimeout * 2)
+    #expect(server.closedWith == nil)
+    connection.send(content: Data("partial".utf8), completion: .contentProcessed { _ in })
+    for _ in 0..<100 where server.closedWith == nil { try await Task.sleep(for: .milliseconds(20)) }
+    guard case .timeout? = server.closedWith as? RemoteSessionError else {
+        Issue.record("Expected the incomplete frame to time out")
+        return
+    }
+}
 
 @MainActor
 @Test func invitationsProduceScopedIndependentlyRevocablePhoneCredentials() async throws {
@@ -282,6 +344,26 @@ private func screenContains(_ text: String, client: RemoteTerminalClient, sessio
         try await client.request(.input, sessionID: session.id, bytes: Data([13]), attentionID: token)
     }
 
+    let approval = try #require(permission.attentionID)
+    let device = try #require(host.devices.first)
+    host.setCodexApprovals(true, for: device.id)
+    #expect(try await client.sessions().first?.canApproveCodexPermission == true)
+    #expect(try await client.screen(for: session.id).session.canApproveCodexPermission == true)
+    await #expect(throws: RemoteSessionError.self) {
+        try await client.request(.input, sessionID: session.id, bytes: Data([13]), attentionID: token)
+    }
+    await #expect(throws: RemoteSessionError.self) {
+        try await client.request(.input, sessionID: session.id, bytes: Data("yes\r".utf8), attentionID: approval)
+    }
+    await #expect(throws: RemoteSessionError.self) { try await client.send(Data([13]), to: session.id) }
+    _ = try await client.request(.input, sessionID: session.id, bytes: Data("\u{1b}[B".utf8), attentionID: approval)
+    _ = try await client.request(.input, sessionID: session.id, bytes: Data([13]), attentionID: approval)
+    host.setCodexApprovals(false, for: device.id)
+    await #expect(throws: RemoteSessionError.self) { try await client.screen(for: session.id) }
+    host.setCodexApprovals(true, for: device.id)
+    session.view.feed(text: "\u{1b}]7501;state=blocked:app=codex:kind=auth\u{1b}\\")
+    await #expect(throws: RemoteSessionError.self) { try await client.screen(for: session.id) }
+
     session.view.feed(text: "\u{1b}]7501;state=clear\u{1b}\\")
     #expect(hub.sessions.first?.activity == nil)
     #expect(hub.sessions.first?.codexAction == nil)
@@ -297,6 +379,34 @@ private func screenContains(_ text: String, client: RemoteTerminalClient, sessio
     session.view.feed(text: "\u{1b}]2;project\u{7}")
     #expect(hub.sessions.first?.activity == .working)
     #expect(hub.sessions.first?.attentionID == nil)
+}
+
+@MainActor
+@Test func lockingDisconnectsPhonesWithoutRevokingTheirPairing() async throws {
+    let host = RemoteSessionHost(hub: SessionHub())
+    let client = RemoteTerminalClient()
+    defer { client.disconnect(); host.stop() }
+    host.start()
+    host.issueInvitation(access: .init(readOnly: false))
+    for _ in 0..<60 where host.starting { try await Task.sleep(for: .milliseconds(30)) }
+    let invitation = try #require(host.pairing(for: "127.0.0.1"))
+    let credential = try await pair(client, to: invitation, on: host)
+    let device = try #require(host.devices.first)
+    host.setCodexApprovals(true, for: device.id)
+
+    host.setSuspended(true)
+    #expect(host.clientCount == 0)
+    #expect(host.devices.first?.id == device.id)
+    await #expect(throws: RemoteSessionError.self) { try await client.connect(to: credential) }
+
+    host.setSuspended(false)
+    try await client.connect(to: credential)
+    #expect(host.clientCount == 1)
+    #expect(host.approvalDevices.contains(device.id))
+
+    host.stop()
+    #expect(host.devices.isEmpty)
+    #expect(host.approvalDevices.isEmpty)
 }
 
 @MainActor
@@ -325,6 +435,118 @@ private func screenContains(_ text: String, client: RemoteTerminalClient, sessio
     }
 }
 
+
+@MainActor
+@Test func phoneWorkspaceUploadKeepsExistingFilesUntilAConflictIsResolved() async throws {
+    let hub = SessionHub()
+    let host = RemoteSessionHost(hub: hub)
+    let client = RemoteTerminalClient()
+    let workspace = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+    let folder = workspace.appending(component: "files")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let destination = folder.appending(component: "notes.txt")
+    let existing = Data("existing".utf8)
+    let uploaded = Data("uploaded".utf8)
+    try existing.write(to: destination)
+    try FileManager.default.createSymbolicLink(at: workspace.appending(component: "alias"), withDestinationURL: folder)
+    let terminal = TerminalSessionInfo(id: UUID(), workspaceID: UUID(), title: "Workspace", directory: workspace.path,
+                                       columns: 80, rows: 24, isRunning: true)
+    hub.register(terminal, screen: { [] }, attach: { _ in
+        Issue.record("Workspace uploads should not paste anything into the terminal.")
+        return false
+    }, write: { _ in })
+    defer {
+        client.disconnect()
+        host.stop()
+        try? FileManager.default.removeItem(at: workspace)
+    }
+
+    host.start()
+    host.issueInvitation(access: .init(readOnly: false))
+    for _ in 0..<60 where host.starting { try await Task.sleep(for: .milliseconds(20)) }
+    try await pair(client, to: #require(host.pairing(for: "127.0.0.1")), on: host)
+    #expect(try await client.sessions().first?.supportsWorkspaceUploads == true)
+
+    for subfolder in ["../", "alias"] {
+        await #expect(throws: RemoteSessionError.self) {
+            try await client.request(.attachmentStart, sessionID: terminal.id, attachmentName: "notes.txt", uploadFolder: subfolder)
+        }
+    }
+    for (policy, expectedName) in [("ask", nil), ("keepBoth", "notes (2).txt"), ("replace", "notes.txt")] {
+        _ = try await client.request(.attachmentStart, sessionID: terminal.id, attachmentName: "notes.txt",
+                                     uploadFolder: "files", uploadConflict: policy)
+        _ = try await client.request(.attachmentChunk, sessionID: terminal.id, bytes: uploaded)
+        #expect(try Data(contentsOf: destination) == existing)
+        let reply = try await client.request(.attachmentFinish, sessionID: terminal.id)
+        #expect(reply.uploadedName == expectedName)
+        if let expectedName {
+            #expect(try Data(contentsOf: folder.appending(component: expectedName)) == uploaded)
+        } else {
+            #expect(reply.uploadNameConflict == true)
+        }
+    }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["notes (2).txt", "notes.txt"])
+}
+
+@MainActor
+@Test func phoneCommandPermissionUsesOnlyTheCurrentOptedInPrompt() async throws {
+    let hub = SessionHub()
+    let host = RemoteSessionHost(hub: hub)
+    let client = RemoteTerminalClient()
+    let attention = UUID()
+    var terminal = TerminalSessionInfo(id: UUID(), workspaceID: UUID(), title: "Codex", directory: "/tmp",
+                                       columns: 80, rows: 24, isRunning: true, activity: .blocked, attentionID: attention)
+    terminal.codexAction = .permission
+    var command = "git status --short"
+    var inputs = [Data]()
+    hub.register(terminal, screen: { [] }, approvalScreen: {
+        ["Would you like to run the following command?", "$ " + command,
+         "› 1. Yes, proceed (y)", "2. No, and tell Codex what to do differently (esc)",
+         "Press enter to confirm or esc to cancel"]
+    }, write: { inputs.append($0) })
+    defer { client.disconnect(); host.stop() }
+    host.start()
+    host.issueInvitation(access: .init(readOnly: false))
+    for _ in 0..<60 where host.starting { try await Task.sleep(for: .milliseconds(20)) }
+    try await pair(client, to: #require(host.pairing(for: "127.0.0.1")), on: host)
+    #expect(try await client.sessions().first?.commandPermissionReview == nil)
+
+    host.setCodexApprovals(true, for: try #require(host.devices.first).id)
+    let original = try #require(try await client.sessions().first?.commandPermissionReview)
+    #expect(original.summary == "Codex wants to run a Git command on your Mac.")
+    command = "git status --porcelain"
+    await #expect(throws: RemoteSessionError.self) {
+        try await client.request(.commandPermission, sessionID: terminal.id, attentionID: attention,
+                                 approvalToken: original.token, approveCommand: true)
+    }
+    #expect(inputs.isEmpty)
+
+    let updated = try #require(try await client.sessions().first?.commandPermissionReview)
+    let reply = try await client.request(.commandPermission, sessionID: terminal.id, attentionID: attention,
+                                         approvalToken: updated.token, approveCommand: false)
+    #expect(reply.accepted == true)
+    #expect(inputs == [Data([0x1b])])
+    await #expect(throws: RemoteSessionError.self) {
+        try await client.request(.commandPermission, sessionID: terminal.id, attentionID: attention,
+                                 approvalToken: updated.token, approveCommand: true)
+    }
+    #expect(inputs.count == 1)
+
+    let nextAttention = UUID()
+    terminal.attentionID = nextAttention
+    hub.update(terminal)
+    let next = try #require(try await client.sessions().first?.commandPermissionReview)
+    host.setCodexApprovals(false, for: try #require(host.devices.first).id)
+    await #expect(throws: RemoteSessionError.self) {
+        try await client.request(.commandPermission, sessionID: terminal.id, attentionID: nextAttention,
+                                 approvalToken: next.token, approveCommand: true)
+    }
+    host.setCodexApprovals(true, for: try #require(host.devices.first).id)
+    let approved = try await client.request(.commandPermission, sessionID: terminal.id, attentionID: nextAttention,
+                                            approvalToken: next.token, approveCommand: true)
+    #expect(approved.accepted == true)
+    #expect(inputs == [Data([0x1b]), Data("y".utf8)])
+}
 
 @MainActor
 @discardableResult

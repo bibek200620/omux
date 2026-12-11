@@ -59,6 +59,7 @@ struct SavedWorkspace: Codable {
     var mirrorsTmux: Bool? = nil
     var closedAt: Date? = nil
     var templateCommand: String? = nil
+    var isPinned: Bool? = nil
 
     static func cleanTemplateCommand(_ value: String) -> String? {
         guard value.utf8.count <= 4096,
@@ -79,6 +80,7 @@ struct SavedWorkspace: Codable {
         terminalFontSize = workspace.terminalFontSize
         terminalScrollback = workspace.terminalScrollback
         mirrorsTmux = workspace.tmuxMirror != nil ? true : nil
+        isPinned = retainShells && workspace.isPinned ? true : nil
     }
 }
 

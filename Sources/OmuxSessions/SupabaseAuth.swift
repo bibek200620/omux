@@ -124,13 +124,13 @@ private extension Data {
 }
 
 public enum BrowserAuthError: LocalizedError {
-    case invalidProjectURL, invalidPublicKey, chromeMissing, invalidResponse, http(Int), keychain, sessionEnded
+    case invalidProjectURL, invalidPublicKey, browserUnavailable, invalidResponse, http(Int), keychain, sessionEnded
 
     public var errorDescription: String? {
         switch self {
         case .invalidProjectURL: "Enter your hosted Supabase project URL, such as https://your-project.supabase.co."
         case .invalidPublicKey: "Enter the project’s publishable key or legacy anon key."
-        case .chromeMissing: "Google Chrome is required for this sign-in."
+        case .browserUnavailable: "macOS couldn’t find a default web browser."
         case .invalidResponse: "Supabase returned an unexpected response."
         case .http(let status): "Supabase returned HTTP \(status)."
         case .keychain: "omux couldn’t access the macOS Keychain."

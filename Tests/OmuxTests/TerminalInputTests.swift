@@ -180,3 +180,32 @@ private func drainMainQueue() async {
     terminal.feed(text: "\u{1b}[>1u")
     #expect(!terminal.handleShiftReturn(shift))
 }
+
+@MainActor
+@Test func terminalReplaySeparatesLiveOutputAfterResizeAcrossChunks() throws {
+    let beforeResize = Array("before".utf8)
+    let afterResize = Array("-after".utf8)
+    let liveBytes = Array("live-output".utf8)
+    var block = [UInt32(beforeResize.count + afterResize.count), 1].withUnsafeBytes { Array($0) }
+    block += withUnsafeBytes(of: UInt32(beforeResize.count)) { Array($0) }
+    block += withUnsafeBytes(of: UInt16(100)) { Array($0) }
+    block += withUnsafeBytes(of: UInt16(40)) { Array($0) }
+    let splitIndex = block.count + 4
+    block += beforeResize + afterResize
+
+    let replay = TerminalReplay(columns: 80, rows: 24)
+    #expect(replay.append(block[..<splitIndex]) == nil)
+
+    var secondChunk = Array(block[splitIndex...])
+    secondChunk += liveBytes
+    let restored = try #require(replay.append(secondChunk[...]))
+
+    try #require(restored.parts.count == 2)
+    #expect(restored.parts[0].size?.columns == 80)
+    #expect(restored.parts[0].size?.rows == 24)
+    #expect(Array(restored.parts[0].bytes) == beforeResize)
+    #expect(restored.parts[1].size?.columns == 100)
+    #expect(restored.parts[1].size?.rows == 40)
+    #expect(Array(restored.parts[1].bytes) == afterResize)
+    #expect(Array(restored.live) == liveBytes)
+}

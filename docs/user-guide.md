@@ -92,9 +92,9 @@ Use `omuxctl browser list` to find tab IDs. Local web apps can be tested with th
 
 ## Browser sign-in
 
-For a local session, open **Account** and select **Sign In Locally with Chrome**. Approve the request on the local page. Omux remembers your approval when you reopen the app. Choose **Sign Out** to end the local session.
+For a local session, open **Account** and select **Sign In Locally in Browser**. Your default browser opens the approval page. Omux remembers your approval when you reopen the app. Choose **Sign Out** to end the local session.
 
-Open **Account** in the omux toolbar and select **Sign In with Omnix**. Finish with Google in Chrome and allow Chrome to reopen omux. omux exchanges the authorization code with Supabase and stores the account session in macOS Keychain.
+Open **Account** in the Omux toolbar and select **Sign In with Omnix**. Finish with Google in your default browser and allow it to reopen Omux. Omux exchanges the authorization code with Supabase and stores the account session in macOS Keychain.
 
 The Omnix project is included in the app. If you use a custom Supabase project on the Mac, enable Google sign-in and register the redirect under **Supabase Project Settings**. [Google sign-in setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) · [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls)
 
@@ -107,7 +107,11 @@ On Android, open the [latest Omnix-App release](https://github.com/bibek200620/O
 3. Choose **Create Invitation**. In Omnix on the phone, use **Omux → Add device** to scan the QR code or paste the invitation.
 4. Enter the six-digit code shown on the phone in **Mobile Access** on the Mac. Invitations expire after two minutes.
 
-A signed-in account can show available Macs, and pairing still requires the code. Each paired phone has a separate credential. Use **Revoke** beside a phone or **Turn Off Mobile Access** to disconnect it. Locking or signing out of the Mac also stops sharing. Approval and sign-in prompts recognized by Omux require your attention on the Mac.
+A signed-in account can show available Macs, and pairing still requires the code. Each paired phone has a separate credential. Use **Revoke** beside a phone or **Turn Off Mobile Access** to disconnect it. Locking the Mac pauses remote access and disconnects phones. Unlocking lets saved phones reconnect without a new invitation. Signing out or turning off Mobile Access revokes pairings.
+
+Swipe up or down with two fingers inside the phone’s terminal output to scroll. Use **Expand command editor** to wrap long commands while editing. In a writable local terminal, use **Upload** to choose files and photos up to 16 MB each. Omux saves them in the terminal’s folder or the existing subfolder you choose.
+
+To handle a supported Codex command permission request from your phone, enable **Allow Codex approvals** for the phone in **Mobile Access → Paired Phones** on the Mac. On Android, tap **Reply** in the notification. On iOS, open the request from **Notifications** in Omnix App. Review the summary and choose **Allow** or **Disallow**. You can also use **Up**, **Down**, **Return**, and **Esc** in the terminal to navigate eligible Codex prompts. Sign-in prompts and other agents’ permission prompts require the Mac.
 
 Update both apps and pair again when moving from the previous pairing protocol.
 
@@ -116,10 +120,10 @@ Update both apps and pair again when moving from the previous pairing protocol.
 Set up and authorize Tailscale on both devices. Select the Mac’s Tailscale address before creating the invitation. Keep the Mac awake and unlocked, with Omux running and Mobile Access enabled. [Connect to devices with Tailscale](https://tailscale.com/docs/how-to/connect-to-devices)
 
 - **Mac:** In **Mobile Access**, enable **Connect Tailscale while Omux is open**. Omux uses the installed Tailscale app and disconnects on quit if it started the connection.
-- **Android:** In **Omux → Account → Remote access**, enable **Connect Tailscale while the app is open**. This requires a configured Tailscale app that supports its automation actions. It disconnects a connection requested by Omnix when the app leaves the foreground. Android shows its VPN indicator while the VPN is active.
-- **iPhone:** In Apple's Shortcuts app, create two **App** automations for Omnix. Run Tailscale **Connect** on **Is Opened** and **Disconnect** on **Is Closed**. Choose **Run Immediately** for each. [Tailscale Shortcuts actions](https://tailscale.com/docs/features/mac-ios-shortcuts/#tailnet-management)
+- **Android:** In **Omux → Account → Remote access**, enable **Connect Tailscale automatically**. This requires a configured Tailscale app that supports its automation actions. Tailscale stays connected after Omnix leaves the foreground. You can disconnect it from Tailscale.
+- **iPhone:** In Apple's Shortcuts app, create an **App** automation for Omnix. Run Tailscale **Connect** on **Is Opened** and choose **Run Immediately**. If you previously set up a **Disconnect** automation on **Is Closed**, disable it to keep the VPN available to your other apps. [Tailscale Shortcuts actions](https://tailscale.com/docs/features/mac-ios-shortcuts/#tailnet-management)
 
-Use this setup on devices where Tailscale is primarily for Omux. Disconnecting Tailscale can interrupt other apps using the same VPN. Always-on VPN and VPN On Demand have their own operating-system settings.
+Disconnecting Tailscale can interrupt other apps using the same VPN. Always-on VPN and VPN On Demand have their own operating-system settings.
 
 ### Phone previews
 

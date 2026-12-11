@@ -14,6 +14,27 @@ permissions:
   contents: read
 
 jobs:
+  pairing-compatibility:
+    name: Omux and Omnix App pairing
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: omux
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: bibek200620/Omnix-App
+          ref: main
+          path: Omnix-App
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: bash omux/scripts/check-pairing-compatibility.sh Omnix-App
+
   macos:
     name: macOS build and Swift tests
     runs-on: macos-26-intel
@@ -27,13 +48,23 @@ jobs:
           xcodebuild -version
           swift --version
       - name: Install tmux
-        run: command -v tmux || brew install tmux
+        run: |
+          tmux_dir="$RUNNER_TEMP/omux-tmux"
+          archive="$tmux_dir/tmux.tar.gz"
+          mkdir -p "$tmux_dir"
+          curl --fail --location --silent --show-error --max-time 30 \
+            --output "$archive" \
+            https://github.com/tmux/tmux-builds/releases/download/v3.8/tmux-3.8-macos-x86_64.tar.gz
+          printf '%s  %s\n' e7b92e51d9e9610ce80d1c477da1e6ff6a6398ea6b6b4d4ff7b19cf60f594555 "$archive" | shasum -a 256 --check
+          tar -xzf "$archive" -C "$tmux_dir"
+          "$tmux_dir/tmux" -V
+          printf 'OMUX_TEST_TMUX=%s\n' "$tmux_dir/tmux" >> "$GITHUB_ENV"
       - name: Build and verify the app
         run: |
           ./scripts/build-app.sh
           codesign --verify --deep --strict dist/omux.app
       - name: Run Swift tests
-        run: OMUX_TEST_TMUX="$(command -v tmux)" swift test --build-system native --cache-path "$PWD/.build/cache" --config-path "$PWD/.build/config" --security-path "$PWD/.build/security"
+        run: swift test --build-system native --cache-path "$PWD/.build/cache" --config-path "$PWD/.build/config" --security-path "$PWD/.build/security"
 
   android:
     name: Android APK build
@@ -47,6 +78,22 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            Android/**/*.gradle
+            Android/gradle.properties
+            Android/gradle/wrapper/gradle-wrapper.properties
       - name: Build APK
+        shell: bash
         working-directory: Android
-        run: ./gradlew :app:assembleDebug
+        run: |
+          log=$(mktemp "$RUNNER_TEMP/omux-gradle.XXXXXX")
+          if ./gradlew :app:assembleDebug 2>&1 | tee "$log"; then
+            exit 0
+          fi
+          if ! grep -Eq 'https://repo[.]maven[.]apache[.]org/.*Received status code 429 from server' "$log"; then
+            exit 1
+          fi
+          echo "Maven Central rate limited dependency downloads. Retrying once in 60 seconds."
+          sleep 60
+          ./gradlew :app:assembleDebug

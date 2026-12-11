@@ -111,6 +111,13 @@ struct MobileAccessView: View {
                                 Text("Phone paired \(device.pairedAt.formatted(date: .omitted, time: .shortened))")
                                 Text("\(device.access.readOnly ? "View only" : "Full control") · \(device.access.workspaceID == nil ? "All workspaces" : "One workspace")")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if !device.access.readOnly {
+                                    Toggle("Allow Codex approvals", isOn: Binding(
+                                        get: { host.approvalDevices.contains(device.id) },
+                                        set: { host.setCodexApprovals($0, for: device.id) }
+                                    ))
+                                    .help("Let this phone review and choose an option in a Codex terminal permission prompt.")
+                                }
                             }
                             Spacer()
                             Button("Revoke", role: .destructive) { host.revoke(device.id) }

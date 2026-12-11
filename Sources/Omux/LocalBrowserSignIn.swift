@@ -64,7 +64,7 @@ struct LocalBrowserSignIn {
             <h1>Approve omux sign-in</h1>
             <p>Start a local omux session on this Mac.</p>
             <a href="\(callback.absoluteString)">Approve Local Session</a>
-            <p>If Chrome asks, choose Open omux.</p>
+            <p>If your browser asks, choose Open omux.</p>
           </main>
         </body>
         </html>

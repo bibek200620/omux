@@ -19,8 +19,11 @@ public struct TerminalSessionInfo: Codable, Sendable, Equatable, Identifiable {
     public var activity: TerminalActivity?
     public var attentionID: UUID?
     public var supportsAttachments: Bool? = nil
+    public var supportsWorkspaceUploads: Bool? = nil
     public var codexAction: CodexActionKind? = nil
     public var requiresMacReview: Bool? = nil
+    public var canApproveCodexPermission: Bool? = nil
+    public var commandPermissionReview: CommandPermissionReview? = nil
 
     public init(id: UUID, workspaceID: UUID, title: String, directory: String,
                 columns: Int, rows: Int, isRunning: Bool, activity: TerminalActivity? = nil, attentionID: UUID? = nil) {
@@ -69,6 +72,7 @@ public final class SessionHub {
     private struct Endpoint {
         var info: TerminalSessionInfo
         let screen: () -> [String]
+        let approvalScreen: (() -> [String]?)?
         let scrollback: (() -> [String])?
         let appearance: (() -> TerminalAppearance?)?
         let write: (Data) -> Void
@@ -152,10 +156,17 @@ public final class SessionHub {
     public func register(_ info: TerminalSessionInfo, screen: @escaping () -> [String],
                          appearance: (() -> TerminalAppearance?)? = nil,
                          scrollback: (() -> [String])? = nil,
+                         approvalScreen: (() -> [String]?)? = nil,
                          attach: ((URL) -> Bool)? = nil,
                          write: @escaping (Data) -> Void) {
-        endpoints[info.id] = Endpoint(info: info, screen: screen, scrollback: scrollback, appearance: appearance, write: write, attach: attach)
+        endpoints[info.id] = Endpoint(info: info, screen: screen, approvalScreen: approvalScreen,
+                                      scrollback: scrollback, appearance: appearance, write: write, attach: attach)
         emit(.opened, info: info)
+    }
+
+    func commandPermission(in id: UUID) -> CommandPermissionReview.Prompt? {
+        guard let lines = endpoints[id]?.approvalScreen?() else { return nil }
+        return CommandPermissionReview.current(in: lines)
     }
 
     public func update(_ info: TerminalSessionInfo) {
@@ -178,11 +189,6 @@ public final class SessionHub {
         sequence += 1
         let event = TerminalEvent(sequence: sequence, kind: kind, session: visibleInfo(info), bytes: bytes)
         for subscriber in subscribers.values { subscriber.yield(event) }
-    }
-
-    func requiresLocalDecision(in id: UUID) -> Bool {
-        guard let info = endpoints[id]?.info else { return false }
-        return info.requiresMacReview == true || info.codexAction == .permission || info.codexAction == .auth
     }
 
     func acceptsAttachment(to id: UUID) -> Bool {

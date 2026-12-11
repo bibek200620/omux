@@ -110,7 +110,9 @@ struct DesktopAccountMenu: View {
                     .truncationMode(.middle)
                     .padding(7)
                 Divider()
-                UtilityMenuRow(title: signedIn ? "Account Settings…" : "Sign In…", icon: "person.crop.circle") {
+                let accountTitle = signedIn ? "Account Settings…" :
+                    (model.account.needsKeychainAccess ? "Unlock Saved Sign-In…" : "Sign In…")
+                UtilityMenuRow(title: accountTitle, icon: "person.crop.circle") {
                     showsMenu = false
                     model.showsAccount = true
                 }

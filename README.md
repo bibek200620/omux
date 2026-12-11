@@ -20,6 +20,10 @@
   <a href="#community">Community</a>
 </p>
 
+## Part of the Omnix ecosystem
+
+Omux hosts terminals on your Mac. Pair it with [Omnix App](https://github.com/bibek200620/Omnix-App) to reach them from your phone. You can run [Omnix CLI](https://github.com/bibek200620/Omnix-CLI) in an Omux terminal and optionally link the CLI to the [hosted Omnix workspace](https://www.omni-x.co.in/). [Explore the Omnix ecosystem](https://www.omni-x.co.in/ecosystem).
+
 ## Explore Omux
 
 Keep a shell, the browser preview it serves, and the files you’re editing in one workspace. When you step away, open a paired Android phone or iPhone to see what’s running and respond to terminal prompts.
@@ -32,8 +36,9 @@ See the [macOS editor and Files panel](docs/user-guide.md#desktop-controls) in t
 
 | Platform | Download or build | Requirements |
 | --- | --- | --- |
+| Windows scaffold | [Build the desktop window from source](Windows/README.md) | Windows 11 x64, Node.js 22.12+. Interactive terminals are not available yet. |
 | macOS | [Download the preview ZIP](https://github.com/bibek200620/omux/releases) or build below | macOS 14+. The preview ZIP is Apple Silicon. |
-| Android | [Download Omnix for Android][omnix-mobile-latest] ![Latest Omnix Android version][omnix-mobile-version] | Android 8.0+ on ARM64 |
+| Android | [Get the Android app on GitHub][omnix-mobile-latest] ![Latest Omnix Android version][omnix-mobile-version] | Android 8.0+ on ARM64 |
 | iPhone | [Build and run the Xcode project](Mobile/README.md) | iOS 17+, compatible Xcode, and device signing |
 
 The 0.1.0 and 0.1.1 Mac downloads use ad-hoc signing and were released without notarization. [Omux release notes and checksums](https://github.com/bibek200620/omux/releases)

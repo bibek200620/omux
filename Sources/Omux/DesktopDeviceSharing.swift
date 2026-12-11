@@ -20,17 +20,17 @@ final class DesktopDeviceSharing {
         let directory = AccountDevices(project: project)
         var announced: Set<UUID> = []
         while !Task.isCancelled, account.identity?.id == owner {
-            if host.enabled {
+            if host.isAvailable {
                 do {
                     let session = try await account.validSession()
                     try Task.checkCancellation()
-                    guard host.enabled, account.identity?.id == owner else { continue }
+                    guard host.isAvailable, account.identity?.id == owner else { continue }
                     let name = String((Host.current().localizedName ?? "Mac").prefix(120))
                     try await directory.publish(AccountDevice(id: id, name: name.isEmpty ? "Mac" : name),
                                                 session: session)
                     publishedOwner = owner
-                    if !host.enabled { continue }
-                    status = "Visible in your Omnix account. Each phone needs its own invitation."
+                    if !host.isAvailable { continue }
+                    status = "Visible in your Omnix account. Paired phones can reconnect."
                     // Only publish activity for workspaces with full-control access.
                     let active = sessions.sessions.filter { session in
                         session.isRunning && session.attentionID != nil && host.devices.contains {
@@ -39,7 +39,7 @@ final class DesktopDeviceSharing {
                     }
                     announced.formIntersection(active.compactMap(\.attentionID))
                     for terminal in active {
-                        guard host.enabled, !Task.isCancelled, account.identity?.id == owner else { break }
+                        guard host.isAvailable, !Task.isCancelled, account.identity?.id == owner else { break }
                         guard let event = terminal.attentionID, !announced.contains(event) else { continue }
                         if (try? await directory.publishAttention(terminal, deviceID: id, token: session.accessToken)) != nil {
                             announced.insert(event)
@@ -48,12 +48,12 @@ final class DesktopDeviceSharing {
                 } catch is CancellationError {
                     return
                 } catch {
-                    if host.enabled { status = "Couldn’t update account discovery. Pairing invitations are still available." }
+                    if host.isAvailable { status = "Couldn’t update account discovery. Pairing invitations are still available." }
                 }
             } else {
                 status = nil
                 if publishedOwner == owner, let session = try? await account.validSession(),
-                   !Task.isCancelled, !host.enabled {
+                   !Task.isCancelled, !host.isAvailable {
                     if (try? await directory.remove(id: id, token: session.accessToken)) != nil, !Task.isCancelled {
                         publishedOwner = nil
                     }

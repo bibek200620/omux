@@ -256,6 +256,7 @@ final class TerminalSession: Identifiable, @preconcurrency LocalProcessTerminalV
     private var codexTitleRequiresAction = false
     private let workspaceID: UUID
     private let hub: SessionHub
+    private let startsWithCommand: Bool
     private var closed = false
     private var directoryRefreshScheduled = false
     private var columns = 80
@@ -274,6 +275,7 @@ final class TerminalSession: Identifiable, @preconcurrency LocalProcessTerminalV
         self.workspaceID = workspaceID
         self.hub = hub
         self.connection = saved?.connection ?? connection
+        startsWithCommand = localCommand != nil
         let configured = ProcessInfo.processInfo.environment["SHELL"] ?? ""
         shell = FileManager.default.isExecutableFile(atPath: configured) ? configured : "/bin/zsh"
         title = saved?.title ?? self.connection?.title ?? URL(fileURLWithPath: shell).lastPathComponent
@@ -333,7 +335,10 @@ final class TerminalSession: Identifiable, @preconcurrency LocalProcessTerminalV
         hub.register(info, screen: { [weak self] in self?.screen() ?? [] }, appearance: { [weak self] in
             guard let self else { return nil }
             return TerminalScreenColors.capture(self.view, profile: self.terminalProfile)
-        }, scrollback: { [weak self] in self?.remoteScrollback() ?? [] }, attach: self.connection?.sshEndpoint == nil ? { [weak self] file in
+        }, scrollback: { [weak self] in self?.remoteScrollback() ?? [] }, approvalScreen: { [weak self] in
+            guard let self, !view.canScroll || view.scrollPosition >= 1 else { return nil }
+            return screen()
+        }, attach: self.connection?.sshEndpoint == nil ? { [weak self] file in
             self?.view.insertAttachmentPaths([file]) == true
         } : nil, write: { [weak self] bytes in
             self?.send(bytes)
@@ -493,6 +498,40 @@ final class TerminalSession: Identifiable, @preconcurrency LocalProcessTerminalV
         guard isRunning else { return nil }
         if let persistence { return persistence.shellPID }
         return view.process.shellPid > 0 ? view.process.shellPid : nil
+    }
+
+    var hasRunningWork: Bool {
+        guard isRunning else { return false }
+        if connection != nil || startsWithCommand { return true }
+        guard let pid = processID, let shellInfo = Self.processInfo(pid) else { return false }
+        if let foreground = pid_t(exactly: shellInfo.e_tpgid), foreground > 0,
+           shellInfo.e_tpgid != shellInfo.pbi_pgid, kill(-foreground, 0) == 0 {
+            return true
+        }
+
+        // A job may run in the background or replace the shell with exec.
+        var name = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        if proc_name(pid, &name, UInt32(name.count)) > 0 {
+            let executable = String(decoding: name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+            let shellName = URL(fileURLWithPath: shell).resolvingSymlinksInPath().lastPathComponent
+            if executable != shellName { return true }
+        }
+        var children = [pid_t](repeating: 0, count: 64)
+        let count = children.withUnsafeMutableBytes { buffer in
+            proc_listchildpids(pid, buffer.baseAddress, Int32(buffer.count))
+        }
+        return children.prefix(max(0, Int(count))).contains { child in
+            guard let info = Self.processInfo(child) else { return false }
+            return info.e_tdev == shellInfo.e_tdev
+        }
+    }
+
+    private static func processInfo(_ pid: pid_t) -> proc_bsdinfo? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard pid > 0, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+              info.pbi_status != UInt32(SZOMB) else { return nil }
+        return info
     }
 
     /// The shell's actual working directory is available even without OSC 7 shell hooks.

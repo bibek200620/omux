@@ -20,6 +20,31 @@ Usage: omuxctl ping | workspaces | terminals | events
        omuxctl sidebar progress <0...1> [label] | log <info|progress|success|warning|error> <text> [--workspace <id>]
 """
 
+let browserUsage = """
+Usage: omuxctl browser list
+       omuxctl browser open <url>
+       omuxctl browser navigate <tab-id> <url>
+       omuxctl browser <back|forward|reload> <tab-id>
+       omuxctl browser <inspect|click> <tab-id> <selector>
+       omuxctl browser fill <tab-id> <selector> <text>
+
+Examples:
+       omuxctl browser list
+       omuxctl browser open https://example.com
+"""
+
+let sidebarUsage = """
+Usage: omuxctl sidebar <state|clear-progress|clear-log> [--workspace <id>]
+       omuxctl sidebar status <key> <text> [--workspace <id>]
+       omuxctl sidebar clear-status <key> [--workspace <id>]
+       omuxctl sidebar progress <0...1> [label] [--workspace <id>]
+       omuxctl sidebar log <info|progress|success|warning|error> <text> [--workspace <id>]
+
+Examples:
+       omuxctl sidebar status build "Building"
+       omuxctl sidebar progress 0.5 "Running tests"
+"""
+
 func parse(_ arguments: [String]) -> LocalCommand? {
     guard let first = arguments.first, let operation = LocalCommand.Operation(rawValue: first) else { return nil }
     switch operation {
@@ -100,6 +125,19 @@ func parseBrowser(_ arguments: [String]) -> LocalBrowserCommand? {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
+switch arguments {
+case ["--help"], ["-h"]:
+    print(usage)
+    exit(0)
+case ["browser", "--help"], ["browser", "-h"]:
+    print(browserUsage)
+    exit(0)
+case ["sidebar", "--help"], ["sidebar", "-h"]:
+    print(sidebarUsage)
+    exit(0)
+default:
+    break
+}
 if arguments.first == "hook", arguments.count == 2, let provider = AgentProvider(rawValue: arguments[1]),
    provider.supportsLifecycleHooks {
     if let key = ProcessInfo.processInfo.environment["OMUX_TERMINAL_ID"], let id = UUID(uuidString: key) {
@@ -137,10 +175,6 @@ if arguments.first == "hook-install", arguments.count == 3, let provider = Agent
         FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
         exit(1)
     }
-}
-if arguments == ["--help"] || arguments == ["-h"] {
-    print(usage)
-    exit(0)
 }
 guard let command = parse(arguments) else {
     FileHandle.standardError.write(Data((usage + "\n").utf8))

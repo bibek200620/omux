@@ -172,28 +172,53 @@ final class WorkspaceWindows {
         if let data = try? JSONEncoder().encode(closedWindowInfo) { defaults.set(data, forKey: Self.closedWindowInfoKey) }
     }
 
-    private var screenLockObserver: (any NSObjectProtocol)?
-    private var inactiveSessionObserver: (any NSObjectProtocol)?
+    private var screenObservers: [any NSObjectProtocol] = []
+    private var sessionObservers: [any NSObjectProtocol] = []
+    private var screenLocked = false
+    private var inactiveSession = false
+
+    private func updateMobileAvailability() {
+        services.mobileAccess.setSuspended(screenLocked || inactiveSession)
+        updateSharing()
+    }
 
     func start() {
         guard accountTask == nil else { return }
-        screenLockObserver = DistributedNotificationCenter.default().addObserver(
-            forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.services.mobileAccess.stop() }
+        let screenCenter = DistributedNotificationCenter.default()
+        let sessionCenter = NSWorkspace.shared.notificationCenter
+        for locked in [true, false] {
+            screenObservers.append(screenCenter.addObserver(
+                forName: .init(locked ? "com.apple.screenIsLocked" : "com.apple.screenIsUnlocked"),
+                object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.screenLocked = locked
+                    self?.updateMobileAvailability()
+                    if !locked { self?.resumeAccount() }
+                }
+            })
         }
-        inactiveSessionObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.services.mobileAccess.stop() }
+        for inactive in [true, false] {
+            sessionObservers.append(sessionCenter.addObserver(
+                forName: inactive ? NSWorkspace.sessionDidResignActiveNotification : NSWorkspace.sessionDidBecomeActiveNotification,
+                object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.inactiveSession = inactive
+                    self?.updateMobileAvailability()
+                }
+            })
         }
         services.account.onSignOut = { [weak self] project, session in
             await self?.services.deviceSharing.unpublish(project: project, session: session)
         }
         accountTask = Task { [weak self] in
-            guard let self else { return }
-            await services.account.restore()
-            updateSharing()
+            await self?.restoreAccount()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { break }
+                guard let account = self?.services.account else { break }
+                await account.maintainSession()
+            }
         }
         let host = LocalControlHost(events: { [services] in services.sessions.events() }) { [weak self] command in
             await self?.reply(to: command) ?? LocalCommandReply(error: "Omux is closing.")
@@ -206,14 +231,29 @@ final class WorkspaceWindows {
         }
     }
 
+    func resumeAccount() {
+        let account = services.account
+        guard account.phase == .signedIn || account.needsKeychainAccess || account.canRetrySession else { return }
+        Task { await restoreAccount() }
+    }
+
+    private func restoreAccount() async {
+        if services.account.phase == .signedIn {
+            await services.account.maintainSession()
+        } else {
+            await services.account.restore()
+        }
+        updateSharing()
+    }
+
     func updateSharing() {
         let identity = services.account.identity?.id
         let accountChanged = identity != publishedIdentity
-        guard accountChanged || services.mobileAccess.enabled != sharingEnabled else { return }
+        guard accountChanged || services.mobileAccess.isAvailable != sharingEnabled else { return }
         sharingTask?.cancel()
         if accountChanged, publishedIdentity != nil { services.mobileAccess.stop() }
         publishedIdentity = identity
-        sharingEnabled = services.mobileAccess.enabled
+        sharingEnabled = services.mobileAccess.isAvailable
         if identity != nil {
             sharingTask = Task { [services] in
                 await services.deviceSharing.run(account: services.account, host: services.mobileAccess,
@@ -230,8 +270,8 @@ final class WorkspaceWindows {
     }
 
     func shutdown() {
-        if let screenLockObserver { DistributedNotificationCenter.default().removeObserver(screenLockObserver) }
-        if let inactiveSessionObserver { NSWorkspace.shared.notificationCenter.removeObserver(inactiveSessionObserver) }
+        for observer in screenObservers { DistributedNotificationCenter.default().removeObserver(observer) }
+        for observer in sessionObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         accountTask?.cancel()
         sharingTask?.cancel()
         services.account.cancelSignIn()
