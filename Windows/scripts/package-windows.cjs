@@ -3,13 +3,23 @@ const { createHash } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { downloadArtifact } = require('@electron/get');
-const { extract } = require('@electron-internal/extract-zip');
 
 const root = path.resolve(__dirname, '..');
 const { version, devDependencies } = require('../package.json');
 const preview = path.join(root, 'preview');
 const filename = `omux-windows-x64-${version}-setup.exe`;
+
+function nsisArguments({ payload, manifest, output, version }, platform = process.platform) {
+  const windows = platform === 'win32';
+  const hostPath = windows ? path.win32 : path.posix;
+  const define = windows ? '/D' : '-D';
+  return [
+    `${define}PAYLOAD_FILES=${hostPath.join(payload, '*')}`,
+    `${define}MANIFEST=${manifest}`,
+    `${define}OUTPUT=${output}`,
+    `${define}VERSION=${version}`
+  ];
+}
 
 async function uninstallEntries(directory, relative = '') {
   const instructions = [];
@@ -45,6 +55,8 @@ async function requireX64(file) {
 }
 
 async function packageWindows() {
+  const { downloadArtifact } = require('@electron/get');
+  const { extract } = require('@electron-internal/extract-zip');
   await fs.mkdir(preview, { recursive: true });
   const scratch = await fs.mkdtemp(path.join(preview, '.package-'));
   try {
@@ -77,10 +89,8 @@ async function packageWindows() {
     const manifest = path.join(scratch, 'uninstall.nsh');
     await fs.writeFile(manifest, (await uninstallEntries(payload)).join('\n') + '\n');
     const output = path.join(scratch, filename);
-    const define = process.platform === 'win32' ? '/D' : '-D';
     const result = spawnSync(process.env.MAKENSIS || 'makensis', [
-      `${define}PAYLOAD=${payload}`, `${define}MANIFEST=${manifest}`, `${define}OUTPUT=${output}`,
-      `${define}VERSION=${version}`, path.join(root, 'installer/omux.nsi')
+      ...nsisArguments({ payload, manifest, output, version }), path.join(root, 'installer/omux.nsi')
     ], { stdio: 'inherit', windowsHide: true });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error('NSIS failed to create the Windows installer.');
@@ -94,7 +104,11 @@ async function packageWindows() {
   }
 }
 
-packageWindows().catch(error => {
-  console.error(`[Omux package] ${error.message}`);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  packageWindows().catch(error => {
+    console.error(`[Omux package] ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { nsisArguments };

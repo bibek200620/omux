@@ -15,7 +15,7 @@ UninstPage instfiles
 Section "Install Omux"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
-  File /r "${PAYLOAD}/*"
+  File /r "${PAYLOAD_FILES}"
   CreateShortCut "$SMPROGRAMS\Omux.lnk" "$INSTDIR\Omux.exe"
   WriteUninstaller "$INSTDIR\Uninstall Omux.exe"
   WriteRegStr HKCU "${UninstallKey}" "DisplayName" "Omux Windows Preview"

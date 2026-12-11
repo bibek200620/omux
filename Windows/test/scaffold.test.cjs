@@ -8,7 +8,18 @@ const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const { APP_URL, assetForURL } = require('../src/assets.cjs');
 const { bundleFiles } = require('../scripts/bundle.cjs');
+const { nsisArguments } = require('../scripts/package-windows.cjs');
 const root = path.resolve(__dirname, '..');
+
+test('NSIS receives a payload wildcard with the compiler host path separator', () => {
+  const args = { manifest: 'uninstall.nsh', output: 'setup.exe', version: '0.1.0-preview.1' };
+  const script = fs.readFileSync(path.join(root, 'installer/omux.nsi'), 'utf8');
+  assert.match(script, /^\s*File \/r "\$\{PAYLOAD_FILES\}"$/m);
+  assert.equal(nsisArguments({ ...args, payload: 'D:\\a\\Omux Build\\payload' }, 'win32')[0],
+    '/DPAYLOAD_FILES=D:\\a\\Omux Build\\payload\\*');
+  assert.equal(nsisArguments({ ...args, payload: '/tmp/Omux Build/payload' }, 'darwin')[0],
+    '-DPAYLOAD_FILES=/tmp/Omux Build/payload/*');
+});
 
 function fixture(t) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'omux scaffold '));
