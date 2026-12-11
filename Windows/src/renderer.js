@@ -14,7 +14,10 @@
 
   const panes = new Map();
   const sessions = new Map();
-  const shellName = profile => profile === 'cmd' ? 'Command Prompt' : 'PowerShell';
+  function shellName(profile) {
+    if (profile.startsWith('wsl:')) return 'WSL — ' + profile.slice(4);
+    return profile === 'cmd' ? 'Command Prompt' : 'PowerShell';
+  }
   const newPane = profile => ({ id: crypto.randomUUID(), profile });
   const tabs = byId('tabs');
   const host = byId('panes');
@@ -22,6 +25,7 @@
   const workspaceControls = ['open-folder', 'new-tab', 'split-right', 'split-down'].map(byId);
   for (const control of workspaceControls) control.disabled = true;
   let workspace;
+  let refreshingProfiles = false;
   const activeTab = () => workspace.tabs.find(tab => tab.id === workspace.active);
   const leaves = tree => tree.id ? [tree] : [...leaves(tree.first), ...leaves(tree.second)];
 
@@ -31,6 +35,25 @@
   }
 
   function save() { api.workspace.save(workspace).catch(report); }
+
+  async function refreshWSLProfiles() {
+    if (refreshingProfiles) return;
+    refreshingProfiles = true;
+    try {
+      const distributions = await api.terminal.wslProfiles();
+      const group = byId('wsl-profiles');
+      const keys = distributions.map(name => 'wsl:' + name);
+      if (keys.length === group.children.length && keys.every((key, index) => group.children[index].value === key)) return;
+      const profile = picker.value;
+      group.replaceChildren(...distributions.map((name, index) => new Option(name, keys[index])));
+      group.hidden = !keys.length;
+      picker.value = profile.startsWith('wsl:') && !keys.includes(profile) ? 'powershell' : profile;
+    } catch (error) {
+      console.warn('Could not refresh WSL profiles.', error);
+    } finally {
+      refreshingProfiles = false;
+    }
+  }
 
   function button(label, action) {
     const element = document.createElement('button');
@@ -69,11 +92,14 @@
     pane.rows = Math.min(300, pane.terminal.rows);
     sessions.set(id, pane);
     paneStatus(pane, 'starting', 'Starting…');
+    pane.terminal.options.disableStdin = true;
     try {
-      const name = await api.terminal.start({ id, profile: pane.model.profile, cols: pane.cols, rows: pane.rows });
-      if (pane.session !== id) return;
-      pane.title.textContent = name;
-      paneStatus(pane, 'running', '');
+      const shell = await api.terminal.start({ id, profile: pane.model.profile, cols: pane.cols, rows: pane.rows });
+      if (!shell || pane.session !== id) return;
+      pane.title.textContent = shell.name;
+      pane.title.title = shell.name;
+      pane.terminal.options.disableStdin = false;
+      paneStatus(pane, 'running', shell.notice);
     } catch (error) {
       if (pane.session !== id) return;
       sessions.delete(id);
@@ -105,6 +131,7 @@
     header.className = 'pane-header';
     const title = document.createElement('strong');
     title.textContent = shellName(model.profile);
+    title.title = title.textContent;
     const paneMessage = document.createElement('span');
     paneMessage.className = 'pane-status';
     paneMessage.setAttribute('role', 'status');
@@ -121,6 +148,8 @@
     pane.retry.hidden = true;
     const close = button('Close', () => closePane(model.id));
     close.setAttribute('aria-label', `Close ${shellName(model.profile)} pane`);
+    close.setAttribute('aria-keyshortcuts', 'Control+Shift+W');
+    close.title = 'Close active pane (Ctrl+Shift+W)';
     header.append(title, paneMessage, pane.retry, close);
     element.append(header, view);
     element.addEventListener('focusin', () => {
@@ -253,15 +282,31 @@
     save();
   }
 
+  function selectTab(tab) {
+    workspace.active = tab.id;
+    render();
+    save();
+  }
+
+  function cycleTab(offset) {
+    const items = workspace.tabs;
+    const index = items.indexOf(activeTab());
+    selectTab(items[(index + offset + items.length) % items.length]);
+  }
+
+  function cyclePane(offset) {
+    const tab = activeTab();
+    const items = leaves(tab.tree);
+    const index = items.findIndex(pane => pane.id === tab.active);
+    const next = items[(index + offset + items.length) % items.length];
+    panes.get(next.id)?.terminal.focus();
+  }
+
   function render() {
     tabs.replaceChildren(...workspace.tabs.map((tab, index) => {
       const item = document.createElement('div');
       item.className = 'tab';
-      const select = button(`Terminal ${index + 1}`, () => {
-        workspace.active = tab.id;
-        render();
-        save();
-      });
+      const select = button(`Terminal ${index + 1}`, () => selectTab(tab));
       select.setAttribute('aria-current', String(tab.id === workspace.active));
       const close = button('×', () => closeTab(tab));
       close.setAttribute('aria-label', `Close terminal tab ${index + 1}`);
@@ -310,9 +355,28 @@
   });
   byId('split-right').addEventListener('click', () => splitPane('columns'));
   byId('split-down').addEventListener('click', () => splitPane('rows'));
+  picker.addEventListener('focus', refreshWSLProfiles);
+  const shortcuts = new Map([
+    ['t', () => byId('new-tab').click()],
+    ['d', () => byId('split-right').click()],
+    ['e', () => byId('split-down').click()],
+    ['w', () => closePane(activeTab().active)]
+  ]);
+  document.addEventListener('keydown', event => {
+    if (!workspace || !event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.defaultPrevented) return;
+    const offset = event.key === 'PageUp' ? -1 : event.key === 'PageDown' ? 1 : 0;
+    const action = offset ? () => (event.shiftKey ? cyclePane : cycleTab)(offset)
+      : event.shiftKey && shortcuts.get(event.key.toLowerCase());
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) action();
+  }, true);
+
   api.workspace.load().then(data => {
     workspace = data;
     byId('open-folder').disabled = false;
     render();
+    void refreshWSLProfiles();
   }).catch(report);
 })();

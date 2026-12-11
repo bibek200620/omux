@@ -9,6 +9,7 @@ const { setImmediate: nextTurn } = require('node:timers/promises');
 const { APP_URL } = require('../src/assets.cjs');
 const { attachWorkspace } = require('../src/desktop-workspace.cjs');
 const { resolveShell, terminalSessions } = require('../src/terminal.cjs');
+const { createWSLProfiles } = require('../src/wsl.cjs');
 const { freshWorkspace, validateWorkspace, loadWorkspace, saveWorkspace } = require('../src/workspace.cjs');
 
 function temporary(t) {
@@ -48,8 +49,8 @@ test('terminal sessions isolate output and input, coalesce resize, and close ind
   });
   const firstID = randomUUID();
   const secondID = randomUUID();
-  session.start({ id: firstID, profile: 'powershell', cols: 80, rows: 24 }, folder);
-  session.start({ id: secondID, profile: 'cmd', cols: 80, rows: 24 }, folder);
+  await session.start({ id: firstID, profile: 'powershell', cols: 80, rows: 24 }, folder);
+  await session.start({ id: secondID, profile: 'cmd', cols: 80, rows: 24 }, folder);
   const [first, second] = processes;
   assert.equal(first.options.cwd, folder);
   assert.equal(first.options.useConpty, true);
@@ -91,8 +92,8 @@ test('workspace shutdown waits for all exits, including panes already closing', 
   });
   const folder = temporary(t);
   const firstID = randomUUID();
-  workspace.start({ id: firstID, profile: 'powershell', cols: 80, rows: 24 }, folder);
-  workspace.start({ id: randomUUID(), profile: 'cmd', cols: 80, rows: 24 }, folder);
+  await workspace.start({ id: firstID, profile: 'powershell', cols: 80, rows: 24 }, folder);
+  await workspace.start({ id: randomUUID(), profile: 'cmd', cols: 80, rows: 24 }, folder);
   workspace.close(firstID);
   let finished = false;
   const shutdown = workspace.closeAll().then(() => { finished = true; });
@@ -109,12 +110,113 @@ test('workspace shutdown waits for all exits, including panes already closing', 
   assert.equal(finished, true);
 });
 
-test('rejects a missing project and an unknown terminal profile before spawning', t => {
+test('rejects a missing project and an unknown terminal profile before spawning', async t => {
   const root = temporary(t);
   const session = terminalSessions({}, { spawn: () => assert.fail('Unexpected shell launch') });
   const request = { id: randomUUID(), profile: 'powershell', cols: 80, rows: 24 };
-  assert.throws(() => session.start(request, path.join(root, 'missing')), /project folder is unavailable/);
-  assert.throws(() => session.start({ ...request, profile: 'foreign.exe' }, root), /Invalid terminal session/);
+  await assert.rejects(session.start(request, path.join(root, 'missing')), /project folder is unavailable/);
+  await assert.rejects(session.start({ ...request, profile: 'foreign.exe' }, root), /Invalid terminal session/);
+});
+
+test('WSL discovers Unicode distribution names and passes the distro and project as separate arguments', async () => {
+  const calls = [];
+  const folder = 'D:\\Project files\\préview';
+  const distro = 'Custom Linux é';
+  const wsl = createWSLProfiles({
+    env: { SystemRoot: 'D:\\Windows' },
+    async run(file, args, options) {
+      calls.push({ file, args, options });
+      return { stdout: args[0] === '--list'
+        ? Buffer.from(`\uFEFFUbuntu\r\n${distro}\r\nUbuntu\r\n`, 'utf16le')
+        : Buffer.from('/mnt/d/Project files/préview\n') };
+    }
+  });
+  const profiles = wsl.profiles();
+  assert.equal(wsl.profiles(), profiles);
+  assert.deepEqual(await profiles, ['Ubuntu', distro]);
+  const shell = await wsl.shell(distro, folder, new AbortController().signal);
+  assert.equal(calls[0].file, 'D:\\Windows\\System32\\wsl.exe');
+  assert.deepEqual(calls[0].args, ['--list', '--quiet']);
+  assert.equal(calls[0].options.timeout, 5_000);
+  assert.deepEqual(calls[2].args.slice(0, 7), ['--distribution', distro, '--cd', '~', '--exec', '/bin/sh', '-c']);
+  assert.equal(calls[2].args.at(-1), folder);
+  assert.deepEqual(shell.args, ['--distribution', distro, '--cd', '/mnt/d/Project files/préview']);
+  assert.equal(shell.notice, '');
+});
+
+test('WSL handles missing installations and falls back to Linux home if the project cannot be opened', async () => {
+  const signal = new AbortController().signal;
+  const missing = createWSLProfiles({ async run() { throw new Error('ENOENT'); } });
+  assert.deepEqual(await missing.profiles(), []);
+  await assert.rejects(missing.shell('Ubuntu', null, signal), /distribution is unavailable/);
+  const empty = createWSLProfiles({ async run() { return { stdout: Buffer.alloc(0) }; } });
+  assert.deepEqual(await empty.profiles(), []);
+
+  const wsl = createWSLProfiles({ async run(_file, args) {
+    if (args[0] === '--list') return { stdout: Buffer.from('Ubuntu\n') };
+    throw new Error('wslpath failed');
+  } });
+  const home = await wsl.shell('Ubuntu', null, signal);
+  assert.deepEqual(home.args, ['--distribution', 'Ubuntu', '--cd', '~']);
+  assert.equal(home.notice, '');
+  const fallback = await wsl.shell('Ubuntu', 'C:\\unavailable', signal);
+  assert.deepEqual(fallback.args, home.args);
+  assert.match(fallback.notice, /Linux home folder/);
+});
+
+test('a pending WSL launch leaves local shells available and cannot spawn after closing its pane', async t => {
+  const { promise, resolve } = Promise.withResolvers();
+  const spawned = [];
+  let signal;
+  let onExit;
+  const folder = temporary(t);
+  const terminal = terminalSessions({}, {
+    wsl: { shell(_name, _folder, value) { signal = value; return promise; } },
+    spawn(file, args, options) {
+      spawned.push({ file, args, options });
+      return { onExit(callback) { onExit = callback; }, onData() {}, kill() {} };
+    }
+  });
+  const id = randomUUID();
+  const launch = terminal.start({ id, profile: 'wsl:Ubuntu', cols: 80, rows: 24 }, folder);
+  await terminal.start({ id: randomUUID(), profile: 'cmd', cols: 80, rows: 24 }, folder);
+  assert.match(spawned[0].file, /cmd\.exe$/i);
+  terminal.close(id);
+  assert.equal(signal.aborted, true);
+  resolve({ file: 'wsl.exe', args: [] });
+  assert.equal(await launch, null);
+  assert.equal(spawned.length, 1);
+  const shutdown = terminal.closeAll();
+  onExit({ exitCode: 1 });
+  await shutdown;
+});
+
+test('a WSL terminal starts ConPTY at the latest pane size and keeps the fallback notice', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const calls = [];
+  let onExit;
+  const session = terminalSessions({}, {
+    wsl: { shell: () => promise },
+    spawn(file, args, options) {
+      calls.push({ file, args, options });
+      return { onExit(callback) { onExit = callback; }, onData() {}, kill() {} };
+    }
+  });
+  const id = randomUUID();
+  const start = session.start({ id, profile: 'wsl:Ubuntu', cols: 80, rows: 24 }, 'C:\\Project');
+  session.resize(id, 100, 30);
+  const args = ['--distribution', 'Ubuntu', '--cd', '~'];
+  resolve({ name: 'WSL — Ubuntu', file: 'wsl.exe', args, notice: 'Started in the Linux home folder.' });
+  assert.deepEqual(await start, { name: 'WSL — Ubuntu', notice: 'Started in the Linux home folder.' });
+  const { file, args: passed, options } = calls[0];
+  assert.equal(file, 'wsl.exe');
+  assert.deepEqual(passed, args);
+  assert.equal(options.cwd, os.homedir());
+  assert.equal(options.useConpty, true);
+  assert.deepEqual([options.cols, options.rows], [100, 30]);
+  const shutdown = session.closeAll();
+  onExit({ exitCode: 1 });
+  await shutdown;
 });
 
 test('restores layout after saving and drops runtime metadata and malformed files', t => {
@@ -123,7 +225,7 @@ test('restores layout after saving and drops runtime metadata and malformed file
   const workspace = freshWorkspace(dir);
   const tab = workspace.tabs[0];
   const first = { ...tab.tree, output: 'private terminal output', pid: 123 };
-  const second = { id: randomUUID(), profile: 'cmd' };
+  const second = { id: randomUUID(), profile: 'wsl:Custom Linux é' };
   tab.tree = { axis: 'rows', ratio: 0.6, first, second };
   tab.active = second.id;
   const clean = validateWorkspace(workspace, dir);

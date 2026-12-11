@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('omux', Object.freeze({
     open: () => ipcRenderer.invoke('workspace:open')
   },
   terminal: {
+    wslProfiles: () => ipcRenderer.invoke('terminal:wsl-profiles'),
     start: options => ipcRenderer.invoke('terminal:start', options),
     write: (id, value) => ipcRenderer.invoke('terminal:write', id, value),
     resize: (id, cols, rows) => ipcRenderer.invoke('terminal:resize', id, cols, rows),

@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { MAX_PANES, isID, isProfile } = require('./workspace.cjs');
+const { createWSLProfiles, wslDistribution } = require('./wsl.cjs');
 
 function resolveShell(profile, env = process.env, exists = fs.existsSync) {
   const systemRoot = env.SystemRoot || 'C:\\Windows';
@@ -26,38 +27,46 @@ function validSize(cols, rows) {
   return Number.isInteger(cols) && cols >= 2 && cols <= 500 && Number.isInteger(rows) && rows >= 1 && rows <= 300;
 }
 
-function terminalSessions(owner, { spawn = (...args) => require('node-pty').spawn(...args), shell = resolveShell } = {}) {
+function terminalSessions(owner, {
+  spawn = (...args) => require('node-pty').spawn(...args), shell = resolveShell, wsl = createWSLProfiles()
+} = {}) {
   const live = new Map();
   const pendingExits = new Set();
   function close(id) {
     const entry = live.get(id);
     if (!entry) return;
     live.delete(id);
-    try { entry.process.kill(); } catch (error) {
+    entry.controller?.abort();
+    try { entry.process?.kill(); } catch (error) {
       console.error('[Omux terminal] Could not close terminal:', error.message);
     }
   }
   return {
-    start(request, folder) {
+    wslProfiles: wsl.profiles,
+    async start(request, folder) {
       const { id, profile, cols, rows } = request ?? {};
       if (!isID(id) || live.has(id) || !isProfile(profile) || !validSize(cols, rows) || live.size >= MAX_PANES) {
         throw new Error('Invalid terminal session request.');
       }
-      const cwd = folder ?? os.homedir();
+      const distribution = wslDistribution(profile);
+      // The Windows launcher uses a local cwd. WSL chooses its Linux cwd via --cd.
+      const cwd = distribution ? os.homedir() : folder ?? os.homedir();
       if (!isDirectory(cwd)) throw new Error('The project folder is unavailable. Choose Open Folder to continue.');
-      const selected = shell(profile);
-      const term = spawn(selected.file, selected.args, {
-        name: 'xterm-256color', cwd, cols, rows, env: { ...process.env, TERM: 'xterm-256color' },
-        useConpty: true, useConptyDll: true
-      });
-      const entry = { process: term, cols, rows };
+      const controller = distribution ? new AbortController() : null;
+      const entry = { cols, rows, controller };
       live.set(id, entry);
-      const { promise: exited, resolve } = Promise.withResolvers();
-      pendingExits.add(exited);
-      const send = (event, value) => {
-        if (live.get(id) === entry && !owner.isDestroyed()) owner.send(event, id, value);
-      };
       try {
+        const selected = distribution ? await wsl.shell(distribution, folder, controller.signal) : shell(profile);
+        if (live.get(id) !== entry) return null;
+        const term = spawn(selected.file, selected.args, {
+          name: 'xterm-256color', cwd, cols: entry.cols, rows: entry.rows, env: { ...process.env, TERM: 'xterm-256color' },
+          useConpty: true, useConptyDll: true
+        });
+        entry.process = term;
+        const { promise: exited, resolve } = Promise.withResolvers();
+        const send = (event, value) => {
+          if (live.get(id) === entry && !owner.isDestroyed()) owner.send(event, id, value);
+        };
         term.onExit(({ exitCode }) => {
           try {
             send('terminal:exit', exitCode);
@@ -67,22 +76,24 @@ function terminalSessions(owner, { spawn = (...args) => require('node-pty').spaw
             resolve();
           }
         });
+        pendingExits.add(exited);
         term.onData(data => send('terminal:output', data));
+        return { name: selected.name, notice: selected.notice ?? '' };
       } catch (error) {
+        if (controller?.signal.aborted) return null;
         close(id);
         throw error;
       }
-      return selected.name;
     },
     hasLive: () => live.size > 0,
     write(id, value) {
       if (typeof value !== 'string' || value.length > 64 * 1024) return;
-      live.get(id)?.process.write(value);
+      live.get(id)?.process?.write(value);
     },
     resize(id, cols, rows) {
       const entry = live.get(id);
       if (!entry || !validSize(cols, rows) || (entry.cols === cols && entry.rows === rows)) return;
-      entry.process.resize(cols, rows);
+      entry.process?.resize(cols, rows);
       entry.cols = cols;
       entry.rows = rows;
     },

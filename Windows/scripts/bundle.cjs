@@ -3,7 +3,7 @@ const path = require('node:path');
 function bundleFiles(root) {
   const app = [
     'main.cjs', 'assets.cjs', 'readiness.cjs', 'desktop-workspace.cjs', 'workspace.cjs', 'terminal.cjs',
-    'preview-smoke.cjs', 'preload.cjs', 'index.html', 'renderer.js', 'styles.css'
+    'wsl.cjs', 'preview-smoke.cjs', 'preload.cjs', 'index.html', 'renderer.js', 'styles.css'
   ];
   return {
     ...Object.fromEntries(app.map(name => [name, path.join(root, 'src', name)])),
