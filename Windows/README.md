@@ -93,3 +93,21 @@ build and the workflow run.
 `node .\scripts\verify-desktop.cjs` also checks a fresh source copy from a path
 with spaces and Unicode. The desktop renderer runs sandboxed, and only the
 privileged Electron process starts and owns the ConPTY sessions.
+
+## Preview a local web app
+
+Run your development server in a terminal, click **Web Preview**, enter its
+HTTP or HTTPS URL, and click **Open**. The page opens beside the terminal.
+Supported addresses use `localhost`, `127.0.0.1`, or `[::1]`. If the
+server stops, restart it and click **Reload**. Click **Close** to give the
+terminal the full workspace again.
+
+The preview uses a separate browser session. It blocks off-loopback redirects,
+new windows, and downloads. Assets served by the local development server can
+use HTTP, HTTPS, or local WebSockets, and HTTPS uses standard certificate
+validation.
+
+The installer smoke test starts a local server, loads the preview from localhost
+and a loopback IP, tests recovery after a restart, and verifies that a redirect
+off the local machine is blocked. It also checks that the preview can close and
+that its page has no terminal bridge.

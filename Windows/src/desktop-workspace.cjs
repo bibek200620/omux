@@ -3,7 +3,7 @@ const { APP_URL } = require('./assets.cjs');
 const { freshWorkspace, validateWorkspace, loadWorkspace, saveWorkspace } = require('./workspace.cjs');
 const { isDirectory, terminalSessions } = require('./terminal.cjs');
 
-function attachWorkspace({ ipcMain, dialog, window, userData }) {
+function attachWorkspace({ ipcMain, dialog, window, userData, preview }) {
   const owner = window.webContents;
   const terminals = terminalSessions(owner);
   const file = path.join(userData, 'workspace-v1.json');
@@ -16,6 +16,10 @@ function attachWorkspace({ ipcMain, dialog, window, userData }) {
   }
 
   const handlers = {
+    'preview:open': address => { if (!stopping) preview.open(address); },
+    'preview:reload': () => { if (!stopping) preview.reload(); },
+    'preview:close': () => preview.close(),
+    'preview:bounds': rect => { if (!stopping) preview.setBounds(rect); },
     'workspace:read': () => workspace,
     'workspace:save': data => {
       if (data?.folder !== workspace.folder) return;

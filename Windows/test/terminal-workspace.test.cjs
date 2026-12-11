@@ -249,16 +249,23 @@ test('workspace IPC rejects other windows and frames and preserves state when th
   const frame = { url: APP_URL };
   const owner = Object.assign(new EventEmitter(), { mainFrame: frame, isDestroyed: () => false });
   window.webContents = owner;
+  let previewAddress;
   let pickerResult = { canceled: true, filePaths: [] };
   const stop = attachWorkspace({
     ipcMain: { handle: (name, handler) => handlers.set(name, handler), removeHandler: name => handlers.delete(name) },
     dialog: { showOpenDialog: async () => pickerResult },
+    preview: { open: address => { previewAddress = address; } },
     window, userData: dir
   });
   const event = { sender: owner, senderFrame: frame };
   const read = handlers.get('workspace:read');
   assert.throws(() => read({ sender: {}, senderFrame: frame }), /cannot access/);
   assert.throws(() => read({ sender: owner, senderFrame: { url: APP_URL } }), /cannot access/);
+  const openPreview = handlers.get('preview:open');
+  assert.throws(() => openPreview({ sender: {}, senderFrame: frame }, 'http://localhost:3000'), /cannot access/);
+  assert.equal(previewAddress, undefined);
+  openPreview(event, 'http://localhost:3000');
+  assert.equal(previewAddress, 'http://localhost:3000');
   const original = read(event);
   assert.equal(await handlers.get('workspace:open')(event), null);
   assert.deepEqual(read(event), original);

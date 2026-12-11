@@ -146,6 +146,7 @@ async function desktop(options = {}) {
       if (name === './assets.cjs') return require('../src/assets.cjs');
       if (name === './readiness.cjs') return require('../src/readiness.cjs');
       if (name === './desktop-workspace.cjs') return { attachWorkspace: () => options.stopWorkspace };
+      if (name === './local-preview.cjs') return require('../src/local-preview.cjs');
       if (name === 'node:fs/promises' && options.failResource) {
         return { readFile: async () => { throw new Error('fixture missing asset'); } };
       }
@@ -246,7 +247,7 @@ test('missing bundled resources produce an actionable fatal error', async () => 
   assert.match(events.dialog.message, /Load bundled asset: fixture missing asset/);
 });
 
-test('preload exposes only workspace and terminal operations', () => {
+test('preload exposes fixed workspace, terminal, and preview operations', () => {
   let bridge;
   const calls = [];
   vm.runInNewContext(fs.readFileSync(path.join(root, 'src/preload.cjs'), 'utf8'), {
@@ -260,9 +261,11 @@ test('preload exposes only workspace and terminal operations', () => {
     process: { platform: 'win32', versions: { electron: 'fixture' } }
   });
   assert.equal(bridge.name, 'omux');
-  assert.deepEqual(Object.keys(bridge.value).sort(), ['electronVersion', 'platform', 'terminal', 'workspace']);
+  assert.deepEqual(Object.keys(bridge.value).sort(), ['electronVersion', 'platform', 'preview', 'terminal', 'workspace']);
   bridge.value.terminal.write('fixture', 'echo hello');
   assert.deepEqual(calls, [['terminal:write', 'fixture', 'echo hello']]);
+  bridge.value.preview.open('http://localhost:3000');
+  assert.deepEqual(calls.at(-1), ['preview:open', 'http://localhost:3000']);
   assert.equal(Object.isFrozen(bridge.value), true);
 });
 

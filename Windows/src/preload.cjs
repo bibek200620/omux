@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 function listen(channel, callback) {
-  const handler = (_event, id, value) => callback(id, value);
+  const handler = (_event, ...args) => callback(...args);
   ipcRenderer.on(channel, handler);
   return () => ipcRenderer.removeListener(channel, handler);
 }
@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('omux', Object.freeze({
     load: () => ipcRenderer.invoke('workspace:read'),
     save: data => ipcRenderer.invoke('workspace:save', data),
     open: () => ipcRenderer.invoke('workspace:open')
+  },
+  preview: {
+    open: address => ipcRenderer.invoke('preview:open', address),
+    reload: () => ipcRenderer.invoke('preview:reload'),
+    close: () => ipcRenderer.invoke('preview:close'),
+    setBounds: rect => ipcRenderer.invoke('preview:bounds', rect),
+    onStatus: callback => listen('preview:status', callback)
   },
   terminal: {
     wslProfiles: () => ipcRenderer.invoke('terminal:wsl-profiles'),
