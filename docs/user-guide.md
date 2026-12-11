@@ -88,7 +88,7 @@ Use `omuxctl browser list` to find tab IDs. Local web apps can be tested with th
 
 `omuxctl hook-config <codex|claude>` prints lifecycle hook settings. `omuxctl hook-install <codex|claude> <settings.json>` merges the hooks into the JSON file you choose. **Notifications → Agent Inbox** supports resuming Codex, Claude Code, OpenCode, Pi, and Amp sessions by ID.
 
-**Settings → Terminal → Import Profile** accepts Apple Terminal profiles, Ghostty configuration, and iTerm2 color presets. Omux imports supported ANSI colors, terminal text, background, cursor and selection colors, and available fixed-width fonts. **Settings → Shortcuts** supports remapping and two-step chords such as `ctrl+b, d` for the listed actions. [Ghostty configuration](https://ghostty.org/docs/config/reference/)
+**Settings → Terminal → Import Profile** accepts Apple Terminal profiles, Ghostty configuration, and iTerm2 color presets. Omux imports supported ANSI colors, terminal text, background, cursor and selection colors, and available fixed-width fonts. See the [Terminal Appearance Import Walkthrough](terminal-appearance-import.md) for step-by-step instructions. **Settings → Shortcuts** supports remapping and two-step chords such as `ctrl+b, d` for the listed actions. [Ghostty configuration](https://ghostty.org/docs/config/reference/)
 
 ## Browser sign-in
 
