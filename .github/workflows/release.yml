@@ -178,7 +178,7 @@ jobs:
 
           ## Android
 
-          [Get the latest Omnix Android app]($mobile_downloads) and choose the Android APK under **Assets**. Open **Omux** inside the app to pair with your Mac.
+          [Get the Android app on GitHub]($mobile_downloads) and choose the Android APK under **Assets**. Open **Omux** inside the app to pair with your Mac.
 
           [![Latest Omnix Android version](https://img.shields.io/badge/dynamic/json?url=$mobile_api&query=%24.tag_name&label=Omnix%20Android)]($mobile_downloads)
 

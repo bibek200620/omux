@@ -6,7 +6,7 @@ import OmuxSessions
 @Observable
 final class BrowserAccount {
     enum Phase: Equatable {
-        case signedOut, checking, waitingForChrome, waitingForLocalChrome, confirming, signedIn, signedInLocally, signingOut
+        case signedOut, checking, waitingForBrowser, waitingForLocalBrowser, confirming, signedIn, signedInLocally, signingOut
 
         var busy: Bool { self != .signedOut && self != .signedIn && self != .signedInLocally }
     }
@@ -44,6 +44,7 @@ final class BrowserAccount {
     @ObservationIgnored private let sessionAccess: SessionAccess
     private static let projectKey = "SupabaseProject.v1"
     private static let localApprovalKey = "LocalAccountApproved.v1"
+    private static let connectionMessage = "Omnix is temporarily unavailable. Your sign-in is saved and Omux will retry."
 
     init(defaults: UserDefaults = .standard, sessionAccess: SessionAccess = .init()) {
         self.defaults = defaults
@@ -76,8 +77,6 @@ final class BrowserAccount {
             return
         }
         guard let project else { return }
-        // Once a quiet lookup finds a protected session, wait for the user to unlock it.
-        guard allowInteraction || !needsKeychainAccess else { return }
         phase = .checking
         message = nil
         canRetrySession = false
@@ -91,14 +90,8 @@ final class BrowserAccount {
             session = stored
             identity = stored.identity
             phase = .signedIn
+            await maintainSession(allowInteraction: allowInteraction)
             Task { await refreshAvatar() }
-            do {
-                _ = try await validSession()
-            } catch {
-                if phase == .signedIn, !needsAuthorization {
-                    message = "Account access is temporarily unavailable. Your sign-in is saved."
-                }
-            }
         } catch AccountKeychain.AccessError.authorizationRequired {
             needsKeychainAccess = true
             message = "Unlock your saved sign-in to reconnect your Omnix devices."
@@ -110,36 +103,70 @@ final class BrowserAccount {
         }
     }
 
-    func validSession() async throws -> SupabaseAccountSession {
-        guard phase == .signedIn, let project, let session else { throw BrowserAuthError.http(401) }
-        guard session.expiresAt.timeIntervalSinceNow <= 60 else { return session }
+    func maintainSession(allowInteraction: Bool = false) async {
+        guard phase == .signedIn else { return }
+        do {
+            _ = try await validSession(allowInteraction: allowInteraction)
+        } catch is CancellationError {
+            return
+        } catch {
+            if phase == .signedIn, !needsAuthorization, !needsSessionSave, message == nil {
+                message = Self.connectionMessage
+            }
+        }
+    }
+
+    func validSession(allowInteraction: Bool = false) async throws -> SupabaseAccountSession {
+        guard phase == .signedIn, let project, var current = session else { throw BrowserAuthError.http(401) }
         guard !needsAuthorization else { throw BrowserAuthError.sessionEnded }
         if needsSessionSave {
             // Supabase can recover the parent of the latest token. A second
             // unsaved rotation would make the saved token too old to recover.
-            saveSession(session, project: project, allowInteraction: false)
+            saveSession(current, project: project, allowInteraction: allowInteraction)
             if needsSessionSave {
-                if session.expiresAt > .now { return session }
+                if current.expiresAt > .now { return current }
                 throw BrowserAuthError.keychain
             }
         }
-        if let refreshing { return try await refreshing.value }
-        let refresh = Task { try await sessionAccess.refresh(project, session) }
-        refreshing = refresh
-        defer { refreshing = nil }
-        let updated: SupabaseAccountSession
-        do {
-            updated = try await refresh.value
-        } catch BrowserAuthError.sessionEnded {
-            guard phase == .signedIn else { throw CancellationError() }
-            needsAuthorization = true
-            message = "Verify your Omnix account again to restore access."
-            throw BrowserAuthError.sessionEnded
+        guard current.expiresAt.timeIntervalSinceNow <= 60 else { return current }
+        if refreshing == nil {
+            // Another Omux instance can rotate the same session while this one sleeps.
+            if let saved = try? sessionAccess.read(project, false), saved.identity.id == current.identity.id,
+               saved.expiresAt > current.expiresAt {
+                current = saved
+                session = saved
+                if message == Self.connectionMessage { message = nil }
+            }
+            if current.expiresAt.timeIntervalSinceNow > 60 { return current }
+            let source = current
+            refreshing = Task {
+                defer { refreshing = nil }
+                do {
+                    let updated = try await sessionAccess.refresh(project, source)
+                    if phase == .signingOut { return updated }
+                    guard phase == .signedIn, session?.refreshToken == source.refreshToken else {
+                        throw CancellationError()
+                    }
+                    session = updated
+                    saveSession(updated, project: project, allowInteraction: allowInteraction)
+                    return updated
+                } catch BrowserAuthError.sessionEnded {
+                    if phase == .signedIn, session?.refreshToken == source.refreshToken {
+                        needsAuthorization = true
+                        message = "Verify your Omnix account again to restore access."
+                    }
+                    throw BrowserAuthError.sessionEnded
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    if phase == .signedIn, source.expiresAt > .now { return source }
+                    throw error
+                }
+            }
         }
-        guard phase == .signedIn, self.session?.refreshToken == session.refreshToken else { throw CancellationError() }
-        self.session = updated
-        needsAuthorization = false
-        saveSession(updated, project: project, allowInteraction: false)
+        guard let refreshing else { throw CancellationError() }
+        let updated = try await refreshing.value
+        guard phase == .signedIn, session?.refreshToken == updated.refreshToken else { throw CancellationError() }
         return updated
     }
 
@@ -161,14 +188,9 @@ final class BrowserAccount {
 
     func startSignIn(chooseAccount: Bool = false) async {
         guard (phase == .signedOut || (phase == .signedIn && needsAuthorization)), let project else { return }
-        guard let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") else {
-            message = BrowserAuthError.chromeMissing.localizedDescription
-            return
-        }
-
         let attempt = BrowserSignInAttempt()
         pending = attempt
-        phase = .waitingForChrome
+        phase = .waitingForBrowser
         message = nil
         canRetrySession = false
         timeout = Task { [weak self] in
@@ -178,16 +200,15 @@ final class BrowserAccount {
             self.message = "Sign-in timed out. Start again when you’re ready."
         }
         do {
-            _ = try await NSWorkspace.shared.open([attempt.authorizationURL(for: project, chooseAccount: chooseAccount)],
-                                                 withApplicationAt: chrome, configuration: .init())
+            try await Self.openInDefaultBrowser(attempt.authorizationURL(for: project, chooseAccount: chooseAccount))
         } catch {
             guard pending?.id == attempt.id else { return }
             cancelSignIn()
-            message = "Couldn’t open Google Chrome."
+            message = (error as? BrowserAuthError)?.localizedDescription ?? "Couldn’t open the default browser."
         }
     }
 
-    func startLocalSignIn(openPage: (URL) async throws -> Void = BrowserAccount.openLocalPage) async {
+    func startLocalSignIn(openPage: (URL) async throws -> Void = BrowserAccount.openInDefaultBrowser) async {
         guard phase == .signedOut else { return }
         let attempt: LocalBrowserSignIn
         do {
@@ -197,7 +218,7 @@ final class BrowserAccount {
             return
         }
         pendingLocal = attempt
-        phase = .waitingForLocalChrome
+        phase = .waitingForLocalBrowser
         message = nil
         timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(LocalBrowserSignIn.lifetime))
@@ -210,25 +231,27 @@ final class BrowserAccount {
         } catch {
             guard pendingLocal?.callback == attempt.callback else { return }
             cancelSignIn()
-            message = (error as? BrowserAuthError)?.localizedDescription ?? "Couldn’t open the local sign-in page in Chrome."
+            message = (error as? BrowserAuthError)?.localizedDescription ?? "Couldn’t open the local sign-in page in the default browser."
         }
     }
 
-    private static func openLocalPage(_ page: URL) async throws {
-        guard let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") else {
-            throw BrowserAuthError.chromeMissing
+    private static func openInDefaultBrowser(_ page: URL) async throws {
+        // A local HTML file can have a different default app from an HTTPS URL.
+        guard let webURL = page.isFileURL ? URL(string: "https://www.omni-x.co.in") : page,
+              let browser = NSWorkspace.shared.urlForApplication(toOpen: webURL) else {
+            throw BrowserAuthError.browserUnavailable
         }
-        _ = try await NSWorkspace.shared.open([page], withApplicationAt: chrome, configuration: .init())
+        _ = try await NSWorkspace.shared.open([page], withApplicationAt: browser, configuration: .init())
     }
 
     func cancelSignIn() {
-        guard phase == .waitingForChrome || phase == .waitingForLocalChrome else { return }
+        guard phase == .waitingForBrowser || phase == .waitingForLocalBrowser else { return }
         clearPending()
         phase = session == nil ? .signedOut : .signedIn
     }
 
     func handleCallback(_ url: URL) async {
-        if phase == .waitingForLocalChrome, let pendingLocal, pendingLocal.accepts(url) {
+        if phase == .waitingForLocalBrowser, let pendingLocal, pendingLocal.accepts(url) {
             clearPending()
             // The local approval carries no Omnix identity or credentials.
             defaults.set(true, forKey: Self.localApprovalKey)
@@ -238,25 +261,23 @@ final class BrowserAccount {
             message = nil
             return
         }
-        guard phase == .waitingForChrome, let attempt = pending, let project,
+        guard phase == .waitingForBrowser, let attempt = pending, let project,
               let result = attempt.result(from: url) else { return }
         clearPending()
         guard case .code(let code) = result else {
             phase = session == nil ? .signedOut : .signedIn
-            message = "Sign-in wasn’t completed in Chrome."
+            message = "Sign-in wasn’t completed in the browser."
             return
         }
         phase = .confirming
         do {
             let session = try await SupabaseAuthAPI(project: project).exchange(code: code, verifier: attempt.verifier)
-            try sessionAccess.write(project, session, true)
             if identity?.id != session.identity.id { avatar = nil }
             self.session = session
             identity = session.identity
             needsAuthorization = false
             needsKeychainAccess = false
-            needsSessionSave = false
-            message = nil
+            saveSession(session, project: project, allowInteraction: true)
             phase = .signedIn
             Task { await refreshAvatar() }
         } catch {

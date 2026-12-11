@@ -31,16 +31,16 @@ struct BrowserAccountView: View {
                 Text(usesOmnixAccount ? "Omnix account" : (account.project?.url.host ?? ""))
                     .font(.caption).foregroundStyle(.secondary)
                 if account.needsAuthorization {
-                    Button("Verify Account in Chrome") { Task { await account.startSignIn() } }
+                    Button("Verify Account in Browser") { Task { await account.startSignIn() } }
                 } else if account.needsSessionSave {
                     Button("Save Sign-In Again", action: account.saveCurrentSession)
                 }
                 Button("Sign Out") { Task { await account.signOut() } }
-            case .waitingForChrome:
-                status("Finish signing in with Google in Chrome.")
+            case .waitingForBrowser:
+                status("Finish signing in with Google in your browser.")
                 Button("Cancel Sign-In", action: account.cancelSignIn)
-            case .waitingForLocalChrome:
-                status("Approve your local session in Chrome.")
+            case .waitingForLocalBrowser:
+                status("Approve your local session in your browser.")
                 Button("Cancel Sign-In", action: account.cancelSignIn)
             case .checking:
                 status("Checking saved session…")
@@ -72,32 +72,41 @@ struct BrowserAccountView: View {
         }
     }
 
+    private func browserSignInControls(_ project: SupabaseProject) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(usesOmnixAccount
+                 ? "Use the same Omnix account on your Mac and phone to connect automatically."
+                 : (project.url.host ?? ""))
+                .font(.caption).foregroundStyle(.secondary)
+            Button(usesOmnixAccount ? "Sign In with Omnix" : "Sign In with Google") {
+                Task { await account.startSignIn() }
+            }
+            .buttonStyle(.bordered)
+            Text("Continue with Google in your browser.")
+                .font(.caption).foregroundStyle(.secondary)
+            if account.canRetrySession {
+                Button("Check Saved Session Again") { Task { await account.restore() } }
+            }
+            DisclosureGroup("Supabase Project Settings") { projectFields.padding(.top, 8) }
+        }
+    }
+
     private var signInControls: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let project = account.project {
                 if account.needsKeychainAccess {
+                    Label("Saved sign-in", systemImage: "lock")
                     Button("Unlock Saved Sign-In") { Task { await account.restore(allowInteraction: true) } }
                         .buttonStyle(.borderedProminent)
+                    DisclosureGroup("Other Sign-In Options") { browserSignInControls(project).padding(.top, 8) }
+                } else {
+                    browserSignInControls(project)
                 }
-                Text(usesOmnixAccount
-                     ? "Use the same Omnix account on your Mac and phone to connect automatically."
-                     : (project.url.host ?? ""))
-                    .font(.caption).foregroundStyle(.secondary)
-                Button(usesOmnixAccount ? "Sign In with Omnix" : "Sign In with Google") {
-                    Task { await account.startSignIn() }
-                }
-                    .buttonStyle(.bordered)
-                Text("Continue with Google in Chrome.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if account.canRetrySession, !account.needsKeychainAccess {
-                    Button("Check Saved Session Again") { Task { await account.restore() } }
-                }
-                DisclosureGroup("Supabase Project Settings") { projectFields.padding(.top, 8) }
             } else {
                 DisclosureGroup("Configure Google Sign-In") { projectFields.padding(.top, 8) }
             }
             Divider()
-            Button("Sign In Locally with Chrome") { Task { await account.startLocalSignIn() } }
+            Button("Sign In Locally in Browser") { Task { await account.startLocalSignIn() } }
         }
     }
 

@@ -21,7 +21,7 @@ import Testing
         let link = try #require(html.split(separator: "\"").first { $0.contains("://local-session/approve/") })
         approvalURL = URL(string: String(link))
     }
-    #expect(account.phase == .waitingForLocalChrome)
+    #expect(account.phase == .waitingForLocalBrowser)
     let beforeApproval = BrowserAccount(defaults: defaults, sessionAccess: access)
     await beforeApproval.restore()
     #expect(beforeApproval.phase == .signedOut)
@@ -41,6 +41,59 @@ import Testing
     await afterSignOut.restore()
     #expect(afterSignOut.phase == .signedOut)
     #expect(keychainReads == 2)
+}
+
+@MainActor
+@Test func desktopAccountRestoresAfterKeychainAndNetworkRecover() async throws {
+    let suite = "omux.test.account-recovery.\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let project = try SupabaseProject(url: "https://auth-fixture.supabase.co", publicKey: "sb_publishable_test")
+    defaults.set(try JSONEncoder().encode(project), forKey: "SupabaseProject.v1")
+    let identity = try JSONDecoder().decode(SupabaseIdentity.self, from: Data(#"{"id":"814239be-ace3-469b-b21a-ffac848b1ef3"}"#.utf8))
+    let original = SupabaseAccountSession(accessToken: "expired", refreshToken: "saved", expiresAt: .distantPast,
+                                          identity: identity)
+    let updated = SupabaseAccountSession(accessToken: "current", refreshToken: "rotated",
+                                         expiresAt: .now.addingTimeInterval(3600), identity: identity)
+    var locked = true
+    var online = false
+    var saved = original
+    var writes = 0
+    let account = BrowserAccount(defaults: defaults, sessionAccess: .init(
+        read: { _, allowInteraction in
+            #expect(!allowInteraction)
+            if locked { throw AccountKeychain.AccessError.authorizationRequired }
+            return saved
+        },
+        write: { _, session, _ in
+            writes += 1
+            saved = session
+        },
+        refresh: { _, session in
+            #expect(session.refreshToken == original.refreshToken)
+            guard online else { throw URLError(.notConnectedToInternet) }
+            try await Task.sleep(for: .milliseconds(20))
+            return updated
+        }
+    ))
+    await account.restore()
+    #expect(account.needsKeychainAccess)
+    locked = false
+    await account.restore()
+    #expect(account.phase == .signedIn)
+    #expect(account.message?.contains("temporarily unavailable") == true)
+    #expect(!account.needsAuthorization)
+    #expect(saved.refreshToken == original.refreshToken)
+
+    online = true
+    async let first = account.validSession()
+    async let second = account.validSession()
+    let recovered = try await [first, second]
+    #expect(recovered.map(\.refreshToken) == [updated.refreshToken, updated.refreshToken])
+    #expect(writes == 1)
+    #expect(saved.refreshToken == updated.refreshToken)
+    #expect(account.phase == .signedIn)
+    #expect(account.message == nil)
 }
 
 @MainActor

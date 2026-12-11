@@ -101,7 +101,6 @@ struct WorkspaceView: View {
     let windowID: UUID
     let updates: DesktopUpdates
     @ViewState private var pendingCommand: (() -> Void)?
-    @ViewState private var readsNotificationHistory = false
     @ViewState private var sidebarSearch = ""
     @ViewState private var showsSidebarSearch = false
     @ViewState private var sidebarDetails: Workspace?
@@ -281,12 +280,16 @@ struct WorkspaceView: View {
                        shortcutHint: shortcuts.label(for: .toggleWindows).flatMap { shortcutHint($0) }) {
                 model.windowsVisible.toggle()
             }
+            let notificationTitle = model.terminalAlerts.isEmpty
+                ? "Notifications" : "Notifications · \(model.terminalAlerts.count) unread"
             ToolButton(icon: model.terminalAlerts.isEmpty ? "bell" : "bell.badge",
-                       title: model.terminalAlerts.isEmpty ? "Notifications (⌘I)" : "Notifications · \(model.terminalAlerts.count) unread",
-                       shortcutHint: shortcutHint("⌘I")) {
+                       title: shortcuts.title(notificationTitle, for: .notifications),
+                       shortcutHint: shortcuts.label(for: .notifications).flatMap { shortcutHint($0) }) {
                 model.showsNotifications.toggle()
             }
-            .popover(isPresented: $model.showsNotifications, arrowEdge: .top) { notifications }
+            .popover(isPresented: $model.showsNotifications, arrowEdge: .top) {
+                WorkspaceNotifications(model: model)
+            }
 
             ToolButton(icon: "plus", title: newWorkspace.map { "New Workspace (\($0))" } ?? "New Workspace",
                        shortcutHint: newWorkspace.flatMap { shortcutHint($0) }, action: model.newWorkspace)
@@ -321,53 +324,6 @@ struct WorkspaceView: View {
         model.showsShortcutHints ? keys : nil
     }
 
-    private var notifications: some View {
-        let alerts = readsNotificationHistory ? model.notificationHistory : model.terminalAlerts
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Notifications").font(.headline)
-                Spacer()
-                if !readsNotificationHistory && !model.terminalAlerts.isEmpty {
-                    Button("Clear All", action: model.clearAlerts).buttonStyle(.link)
-                }
-            }
-            Picker("Notifications", selection: $readsNotificationHistory) {
-                Text("Unread").tag(false)
-                Text("History").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            if alerts.isEmpty {
-                Text("No terminal alerts").foregroundStyle(.secondary)
-                    .padding(.vertical, 5)
-            } else {
-                ScrollView {
-                    VStack(spacing: 2) {
-                        ForEach(alerts, id: \.eventID) { alert in
-                            Button {
-                                model.showsNotifications = false
-                                model.openAlert(alert)
-                            } label: {
-                                HStack {
-                                    Label(alert.title, systemImage: "terminal")
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(alert.date, style: .time).foregroundStyle(.secondary)
-                                }
-                                .padding(7)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(SidebarRowStyle(selected: false))
-                        }
-                    }
-                }
-                .frame(maxHeight: 200)
-            }
-        }
-        .padding(12)
-        .frame(width: 294)
-    }
-
     private var windowsSidebar: some View {
         let query = sidebarSearch.trimmingCharacters(in: .whitespacesAndNewlines)
         let indexed = Array(model.workspaces.enumerated()).filter { item in
@@ -386,8 +342,10 @@ struct WorkspaceView: View {
                     return false
                 }
         }
-        let groups = Dictionary(grouping: indexed, by: { model.sidebarMode == .groups ? $0.element.group : "" })
-        let groupOrder = indexed.map { model.sidebarMode == .groups ? $0.element.group : "" }.reduce(into: [String]()) { names, group in
+        let pinnedWorkspaces = indexed.filter { $0.element.isPinned }
+        let unpinnedWorkspaces = indexed.filter { !$0.element.isPinned }
+        let groups = Dictionary(grouping: unpinnedWorkspaces, by: { model.sidebarMode == .groups ? $0.element.group : "" })
+        let groupOrder = unpinnedWorkspaces.map { model.sidebarMode == .groups ? $0.element.group : "" }.reduce(into: [String]()) { names, group in
             if !names.contains(group) { names.append(group) }
         }
         return VStack(spacing: 0) {
@@ -422,6 +380,20 @@ struct WorkspaceView: View {
                         if indexed.isEmpty {
                             Text(query.isEmpty ? "No workspaces need attention." : "No matching workspaces.").font(.caption)
                                 .foregroundStyle(Palette.muted).padding(8)
+                        }
+                        if !pinnedWorkspaces.isEmpty {
+                            Text("Pinned")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Palette.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .accessibilityAddTraits(.isHeader)
+                            ForEach(pinnedWorkspaces, id: \.element.id) { index, workspace in
+                                windowRow(workspace, shortcutNumber: index < 9 ? index + 1 : nil)
+                                    .id(workspace.id)
+                            }
+                            if !unpinnedWorkspaces.isEmpty { Divider().padding(.vertical, 4) }
                         }
                         let pinned = groupOrder.filter { model.pinnedGroups.contains($0) }
                         ForEach(pinned + groupOrder.filter { !model.pinnedGroups.contains($0) }, id: \.self) { group in
@@ -491,8 +463,10 @@ struct WorkspaceView: View {
                 model.select(workspace)
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "macwindow")
+                    Image(systemName: workspace.isPinned ? "pin.fill" : "macwindow")
+                        .frame(width: 15)
                         .foregroundStyle(active ? .white : Palette.muted)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(workspace.title)
                             .font(.system(size: 12, weight: active ? .semibold : .medium))
@@ -553,6 +527,7 @@ struct WorkspaceView: View {
             .buttonStyle(SidebarRowStyle(selected: false, hoverBackground: active ? .white.opacity(0.12) : Palette.chrome))
             .help(workspace.folder.path)
             .accessibilityAddTraits(active ? [.isSelected] : [])
+            .accessibilityValue(workspace.isPinned ? "Pinned" : "")
             if model.showsShortcutHints, let shortcutNumber {
                 ShortcutBadge(keys: "⌘\(shortcutNumber)")
                     .frame(width: 28)
@@ -572,6 +547,13 @@ struct WorkspaceView: View {
             return model.moveWorkspace(id: id, before: workspace)
         }
         .contextMenu {
+            Button {
+                model.toggleWorkspacePin(workspace)
+            } label: {
+                Label(workspace.isPinned ? "Unpin Workspace" : "Pin Workspace",
+                      systemImage: workspace.isPinned ? "pin.slash" : "pin")
+            }
+            Divider()
             Button("Edit Workspace Details…") { model.workspaceBeingEdited = workspace }
             Button("Build Status and Log…") { sidebarDetails = workspace }
             if workspace.gitBranch != nil {

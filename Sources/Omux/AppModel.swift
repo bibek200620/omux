@@ -429,26 +429,44 @@ final class AppModel {
     }
 
     func openAlert(_ alert: TerminalAlert) {
-        terminalAlerts.removeAll { $0.id == alert.id }
+        guard canOpenAlert(alert) else { return }
+        terminalAlerts.removeAll { $0.eventID == alert.eventID }
+        showsNotifications = false
         focusTerminal(id: alert.id, workspaceID: alert.workspaceID)
     }
 
+    func canOpenAlert(_ alert: TerminalAlert) -> Bool {
+        terminalLocation(id: alert.id, workspaceID: alert.workspaceID) != nil
+    }
+
+    var latestOpenableAlert: TerminalAlert? { notificationHistory.first(where: canOpenAlert) }
+
+    func jumpToLatestAlert() {
+        if let alert = latestOpenableAlert { openAlert(alert) }
+    }
+
     func focusTerminal(id: UUID, workspaceID: UUID) {
-        guard let workspace = workspaces.first(where: { $0.id == workspaceID }) else { return }
+        guard let (workspace, pane, tab) = terminalLocation(id: id, workspaceID: workspaceID) else { return }
+        select(workspace)
+        select(tab, in: pane, workspace: workspace)
+    }
+
+    private func terminalLocation(id: UUID, workspaceID: UUID) -> (Workspace, Pane, Surface)? {
+        guard let workspace = workspaces.first(where: { $0.id == workspaceID }) else { return nil }
         for pane in workspace.tree.panes {
             if let tab = pane.tabs.first(where: {
                 if case .terminal(let terminal) = $0.content { return terminal.id == id }
                 return false
             }) {
-                select(workspace)
-                select(tab, in: pane, workspace: workspace)
-                return
+                return (workspace, pane, tab)
             }
         }
+        return nil
     }
 
     func clearAlerts() {
         terminalAlerts.removeAll()
+        notificationHistory.removeAll()
     }
 
     func chooseFolder() {
@@ -668,8 +686,18 @@ final class AppModel {
         scheduleLayoutSave()
     }
 
+    func toggleWorkspacePin(_ workspace: Workspace) {
+        guard workspaces.contains(where: { $0.id == workspace.id }) else { return }
+        workspace.isPinned.toggle()
+        scheduleLayoutSave()
+    }
+
     func workspaceMoveIndex(_ workspace: Workspace, by offset: Int) -> Int? {
-        let group = workspaces.indices.filter { workspaces[$0].group == workspace.group }
+        let group = workspaces.indices.filter {
+            let candidate = workspaces[$0]
+            return candidate.isPinned == workspace.isPinned
+                && (workspace.isPinned || candidate.group == workspace.group)
+        }
         guard let index = group.firstIndex(where: { workspaces[$0].id == workspace.id }),
               group.indices.contains(index + offset) else { return nil }
         return group[index + offset]
@@ -677,9 +705,10 @@ final class AppModel {
 
     func moveWorkspace(id: UUID, before target: Workspace) -> Bool {
         guard id != target.id, let source = workspaces.firstIndex(where: { $0.id == id }),
+              workspaces[source].isPinned == target.isPinned,
               workspaces.contains(where: { $0.id == target.id }) else { return false }
         let workspace = workspaces.remove(at: source)
-        if sidebarMode == .groups { workspace.group = target.group }
+        if sidebarMode == .groups, !workspace.isPinned { workspace.group = target.group }
         let destination = workspaces.firstIndex { $0.id == target.id } ?? workspaces.endIndex
         workspaces.insert(workspace, at: destination)
         scheduleLayoutSave()
@@ -759,9 +788,19 @@ final class AppModel {
     }
 
     func closeWorkspace(_ workspace: Workspace) {
-        guard workspaces.count > 1, let index = workspaces.firstIndex(where: { $0.id == workspace.id }) else { return }
+        guard workspaces.count > 1, workspaces.contains(where: { $0.id == workspace.id }) else { return }
+        if let warning = workspace.runningTerminalCloseWarning {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Close workspace “\(workspace.title)”?"
+            alert.informativeText = warning
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Close Workspace").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
         let tabs = workspace.tree.panes.flatMap(\.tabs)
-        guard canDiscard(tabs) else { return }
+        guard canDiscard(tabs), workspaces.count > 1,
+              let index = workspaces.firstIndex(where: { $0.id == workspace.id }) else { return }
         var archived = SavedWorkspace(workspace)
         archived.closedAt = .now
         closedWorkspaces.append(archived)
@@ -1201,6 +1240,7 @@ final class AppModel {
         workspace.name = saved.name
         workspace.note = saved.note
         workspace.group = saved.group ?? ""
+        workspace.isPinned = saved.isPinned ?? false
         workspace.connection = localOnly ? nil : saved.connection
         if !localOnly, saved.mirrorsTmux == true { workspace.toggleTmuxMirror() }
         workspace.terminalFontSize = saved.terminalFontSize

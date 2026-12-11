@@ -54,6 +54,8 @@ public final class RemoteSessionHost {
     @ObservationIgnored private var previewExpiry: [UInt16: Task<Void, Never>] = [:]
     @ObservationIgnored private var previewConnections: [UUID: UInt16] = [:]
     @ObservationIgnored private var uploads: [UUID: RemoteAttachment] = [:]
+    @ObservationIgnored private var workspaceUploads: [UUID: RemoteWorkspaceUpload] = [:]
+    @ObservationIgnored private var answeredCommandPermissions: Set<UUID> = []
 
     private struct PendingPairing {
         let peerID: UUID
@@ -327,6 +329,7 @@ public final class RemoteSessionHost {
             self.peers.removeValue(forKey: id)
             self.peerRoutes.removeValue(forKey: id)
             self.uploads.removeValue(forKey: id)?.discard()
+            self.workspaceUploads.removeValue(forKey: id)?.discard()
             self.previewConnections.removeValue(forKey: id)
             self.connected.remove(id)
             self.clientCount = self.connected.count
@@ -352,6 +355,7 @@ public final class RemoteSessionHost {
                         throw RemoteSessionError.invalidPairing
                     }
                     try peer.send(RemoteReply(id: request.id, accepted: true, viewOnly: route.access.readOnly))
+                    authenticationTimeout.cancel()
                     self.connected.insert(id)
                     self.clientCount = self.connected.count
                     if let expiry = self.provisionalDevices.removeValue(forKey: routeID) {
@@ -399,13 +403,22 @@ public final class RemoteSessionHost {
 
     private func reply(to request: RemoteRequest, peerID: UUID, deviceID: UUID, access: Access) -> RemoteReply {
         var reply = RemoteReply(id: request.id)
-        let visibleSessions = hub.sessions.filter { access.workspaceID == nil || $0.workspaceID == access.workspaceID }
+        let sessions = hub.sessions
+        if !answeredCommandPermissions.isEmpty {
+            answeredCommandPermissions.formIntersection(sessions.compactMap(\.attentionID))
+        }
+        let visibleSessions = sessions.filter { access.workspaceID == nil || $0.workspaceID == access.workspaceID }
             .map { info -> TerminalSessionInfo in
                 var info = info
+                info.supportsWorkspaceUploads = !access.readOnly && info.supportsAttachments == true
                 if !access.readOnly, approvalDevices.contains(deviceID), info.isRunning,
                    info.activity == .blocked, info.attentionID != nil,
                    info.codexAction == .permission, info.requiresMacReview != true {
                     info.canApproveCodexPermission = true
+                    if request.operation == .list, let attention = info.attentionID,
+                       !answeredCommandPermissions.contains(attention) {
+                        info.commandPermissionReview = hub.commandPermission(in: info.id)?.review
+                    }
                 }
                 return info
             }
@@ -420,10 +433,12 @@ public final class RemoteSessionHost {
             case .screen where allowed:
                 break
             case .input where allowed && request.attentionID == session.attentionID
+                && request.attentionID.map({ !answeredCommandPermissions.contains($0) }) == true
                 && request.bytes.map(Self.approvalKeys.contains) == true:
                 break
             case .screen, .input, .reply, .attachmentStart, .attachmentChunk, .attachmentFinish:
                 uploads.removeValue(forKey: peerID)?.discard()
+                workspaceUploads.removeValue(forKey: peerID)?.discard()
                 reply.error = allowed ? "Review the current Codex prompt and use its choice buttons."
                     : "Review this permission or sign-in request on your Mac."
                 return reply
@@ -458,11 +473,38 @@ public final class RemoteSessionHost {
             catch SessionInputError.staleAttention { reply.error = "This Codex request changed. Review the current terminal." }
             catch SessionInputError.inputTooLarge { reply.error = "This input is too large." }
             catch { reply.error = "This terminal is no longer running." }
+        case .commandPermission:
+            guard let session, session.canApproveCodexPermission == true,
+                  let attention = session.attentionID, request.attentionID == attention,
+                  !answeredCommandPermissions.contains(attention),
+                  let decision = request.approveCommand,
+                  let prompt = hub.commandPermission(in: session.id),
+                  request.approvalToken == prompt.review.token else {
+                reply.error = "This permission request changed or needs to be reviewed on your Mac."
+                return reply
+            }
+            do {
+                try hub.send(decision ? Data("y".utf8) : prompt.denial, to: session.id, attention: attention)
+                answeredCommandPermissions.insert(attention)
+                reply.accepted = true
+            } catch {
+                reply.error = "This permission request is no longer available."
+            }
         case .attachmentStart, .attachmentChunk, .attachmentFinish, .attachmentCancel:
             guard !access.readOnly else { reply.error = "This device has view-only access."; return reply }
-            do { try handleAttachment(request, peerID: peerID, deviceID: deviceID) }
+            do {
+                if request.uploadFolder != nil || workspaceUploads[peerID] != nil {
+                    reply.uploadedName = try handleWorkspaceUpload(request, peerID: peerID, session: session)
+                } else {
+                    try handleAttachment(request, peerID: peerID, deviceID: deviceID)
+                }
+            } catch RemoteWorkspaceUpload.NameConflict.exists {
+                workspaceUploads.removeValue(forKey: peerID)?.discard()
+                reply.uploadNameConflict = true
+            }
             catch {
                 uploads.removeValue(forKey: peerID)?.discard()
+                workspaceUploads.removeValue(forKey: peerID)?.discard()
                 reply.error = (error as? RemoteSessionError)?.errorDescription ?? "The Mac couldn’t save this attachment."
             }
         case .reply, .receipt:
@@ -489,6 +531,37 @@ public final class RemoteSessionHost {
             }
         }
         return reply
+    }
+
+    private func handleWorkspaceUpload(_ request: RemoteRequest, peerID: UUID,
+                                       session: TerminalSessionInfo?) throws -> String? {
+        if request.operation == .attachmentCancel {
+            workspaceUploads.removeValue(forKey: peerID)?.discard()
+            return nil
+        }
+        guard let session, session.supportsWorkspaceUploads == true, session.isRunning else {
+            throw RemoteSessionError.rejected("This terminal can’t receive a workspace upload.")
+        }
+        if request.operation == .attachmentStart {
+            guard workspaceUploads[peerID] == nil, uploads[peerID] == nil else {
+                throw RemoteSessionError.rejected("A file is already being sent.")
+            }
+            workspaceUploads[peerID] = try RemoteWorkspaceUpload(
+                session: session, folder: request.uploadFolder ?? "", name: request.attachmentName,
+                conflict: request.uploadConflict
+            )
+            return nil
+        }
+        guard let upload = workspaceUploads[peerID], upload.sessionID == session.id else {
+            throw RemoteSessionError.rejected("This file transfer is no longer available.")
+        }
+        if request.operation == .attachmentChunk {
+            try upload.append(request.bytes)
+            return nil
+        }
+        let name = try upload.finish()
+        workspaceUploads.removeValue(forKey: peerID)
+        return name
     }
 
     private func handleAttachment(_ request: RemoteRequest, peerID: UUID, deviceID: UUID) throws {

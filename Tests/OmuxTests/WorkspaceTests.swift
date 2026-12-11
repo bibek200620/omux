@@ -50,6 +50,42 @@ import Testing
 }
 
 @MainActor
+@Test(arguments: [false, true])
+func closeWarningDistinguishesIdleShellsFromJobs(inPersistentTerminal: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory
+    let helper = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appending(path: ".build/debug/omux-pty")
+    let hub = SessionHub()
+    let workspaceID = UUID()
+    let terminal = TerminalSession(directory: folder, workspaceID: workspaceID, hub: hub,
+                                   keepAlive: inPersistentTerminal, helper: helper)
+    defer { terminal.close() }
+    #expect((terminal.persistence != nil) == inPersistentTerminal)
+    let browserPane = Pane(Surface(content: .browser(BrowserSession(isPrivate: true))))
+    let terminalPane = Pane(Surface(content: .terminal(terminal)))
+    let tree = PaneTree.leaf(browserPane).inserting(terminalPane, nextTo: browserPane.id, direction: .right)
+    let workspace = Workspace(id: workspaceID, folder: folder, tree: tree)
+
+    try hub.send(Data("printf '\\nOMUX_CLOSE_READY\\n'\r".utf8), to: terminal.id)
+    try #require(await waitForScreen(hub, terminal.id, containing: "OMUX_CLOSE_READY"))
+    #expect(workspace.runningTerminalCloseWarning == nil)
+
+    try hub.send(Data("/bin/sh -c 'printf \"\\nOMUX_CLOSE_JOB\\n\"; exec /bin/sleep 30'\r".utf8), to: terminal.id)
+    try #require(await waitForScreen(hub, terminal.id, containing: "OMUX_CLOSE_JOB"))
+    #expect(workspace.runningTerminalCloseWarning != nil)
+
+    try hub.send(Data([3]), to: terminal.id)
+    try hub.send(Data("printf '\\nOMUX_CLOSE_JOB_ENDED\\n'\r".utf8), to: terminal.id)
+    try #require(await waitForScreen(hub, terminal.id, containing: "OMUX_CLOSE_JOB_ENDED"))
+    #expect(workspace.runningTerminalCloseWarning == nil)
+
+    try hub.send(Data("/bin/sleep 30 & printf '\\nOMUX_CLOSE_BACKGROUND\\n'\r".utf8), to: terminal.id)
+    try #require(await waitForScreen(hub, terminal.id, containing: "OMUX_CLOSE_BACKGROUND"))
+    #expect(workspace.runningTerminalCloseWarning != nil)
+    try hub.send(Data("kill $!; wait $!\r".utf8), to: terminal.id)
+}
+
+@MainActor
 @Test func terminalAttachmentsInsertAShellSafePathIntoTheRunningPane() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -76,6 +112,34 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
         try? await Task.sleep(for: .milliseconds(30))
     }
     return false
+}
+
+@MainActor
+@Test func notificationHistoryPreservesNewerUnreadAlertsForTheSameTerminal() async throws {
+    let suite = "app.omux.tests.notifications.\(UUID())"
+    let preferences = try #require(UserDefaults(suiteName: suite))
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let model = AppModel(services: WorkspaceServices(preferences: preferences))
+    let terminal = try #require(model.activeTerminal)
+    defer {
+        terminal.close()
+        model.shutdown()
+    }
+    for title in ["Earlier alert", "Latest alert"] {
+        let reply = await model.handleLocalCommand(.init(.notify, value: title, id: terminal.id))
+        #expect(reply.error == nil)
+    }
+    #expect(model.notificationHistory.map(\.title) == ["Latest alert", "Earlier alert"])
+    model.showsNotifications = true
+    model.openAlert(try #require(model.notificationHistory.last))
+    #expect(!model.showsNotifications)
+    #expect(model.terminalAlerts.map(\.title) == ["Latest alert"])
+    model.jumpToLatestAlert()
+    #expect(model.terminalAlerts.isEmpty)
+    #expect(model.notificationHistory.count == 2)
+    model.clearAlerts()
+    #expect(model.notificationHistory.isEmpty)
+    #expect(model.latestOpenableAlert == nil)
 }
 
 @MainActor
@@ -217,6 +281,8 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
     let source = windows.model(for: sourceID)
     let destination = windows.model(for: destinationID)
     let moving = source.active
+    #expect(!moving.isPinned)
+    source.toggleWorkspacePin(moving)
     let tabID = moving.focusedPane.active.id
     source.moveWorkspace(moving, to: destination)
 
@@ -226,7 +292,12 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
     #expect(source.sessions === destination.sessions)
     let restored = WorkspaceWindows(preferences: preferences)
     #expect(restored.model(for: sourceID).workspaces.map(\.title) == ["Keep here"])
-    #expect(restored.model(for: destinationID).workspaces.map(\.title) == ["Other window", "Move me"])
+    let restoredDestination = restored.model(for: destinationID)
+    #expect(restoredDestination.workspaces.map(\.title) == ["Other window", "Move me"])
+    #expect(restoredDestination.active.isPinned)
+    #expect(SavedWorkspace(restoredDestination.active, retainShells: false).isPinned == nil)
+    restoredDestination.toggleWorkspacePin(restoredDestination.active)
+    #expect(!restoredDestination.active.isPinned)
     windows.shutdown()
     restored.shutdown()
 }
@@ -433,11 +504,6 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
     defer { first.detach() }
     let host = try #require(first.persistence)
     defer { host.stop() }
-    if case .terminal(let directory) = SavedTab(Surface(content: .terminal(first)), retainShells: false) {
-        #expect(directory == folder)
-    } else {
-        Issue.record("A workspace template should start a fresh shell.")
-    }
 
     for _ in 0..<150 {
         if host.shellPID != nil, firstHub.snapshot(for: first.id)?.lines.contains(where: { !$0.isEmpty }) == true {
@@ -446,6 +512,12 @@ private func waitForScreen(_ hub: SessionHub, _ id: UUID, containing marker: Str
         try await Task.sleep(for: .milliseconds(30))
     }
     let pid = try #require(host.shellPID)
+    if case .terminal(let directory) = SavedTab(Surface(content: .terminal(first)), retainShells: false) {
+        #expect(directory.resolvingSymlinksInPath() == folder.resolvingSymlinksInPath())
+    } else {
+        Issue.record("A workspace template should start a fresh shell.")
+    }
+
     // The prompt was initially drawn at the view's default width. Resize it
     // before drawing absolute cursor positions on the same persistent PTY.
     first.view.setFrameSize(NSSize(width: 1340, height: 600))

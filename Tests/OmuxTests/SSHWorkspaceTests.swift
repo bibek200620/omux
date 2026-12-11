@@ -108,7 +108,11 @@ import Testing
 
     if let tmux = ProcessInfo.processInfo.environment["OMUX_TEST_TMUX"], !tmux.contains("'") {
         let socket = "/tmp/omux-tmux-ssh-\(UUID().uuidString.prefix(10))"
-        let server = try start(tmux, ["-S", socket, "new-session", "-d", "-s", "omux-fixture", "-x", "80", "-y", "24", "/bin/sh"])
+        let server = try start(tmux, [
+            "-S", socket, "-f", "/dev/null",
+            "new-session", "-d", "-s", "omux-fixture", "-x", "80", "-y", "24", "/bin/sh",
+            ";", "set-option", "-t", "omux-fixture", "default-shell", "/bin/sh",
+        ])
         server.waitUntilExit()
         try #require(server.terminationStatus == 0)
         defer {

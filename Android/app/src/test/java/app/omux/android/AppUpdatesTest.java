@@ -15,4 +15,19 @@ public class AppUpdatesTest {
         assertFalse(AppUpdates.isNewer("1.0.1-beta.1", "1.0.0"));
         assertFalse(AppUpdates.isNewer("9999999999.0.0", "1.0.0"));
     }
+
+    @Test
+    public void rejectsCandidateWithMissingVersionComponent() {
+        assertFalse(AppUpdates.isNewer("1.2", "1.0.0"));
+    }
+
+    @Test
+    public void rejectsEmptyCandidateVersion() {
+        assertFalse(AppUpdates.isNewer("", "1.0.0"));
+    }
+
+    @Test
+    public void rejectsMalformedInstalledVersion() {
+        assertFalse(AppUpdates.isNewer("2.0.0", "1.x.0"));
+    }
 }

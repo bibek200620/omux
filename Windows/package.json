@@ -1,0 +1,20 @@
+{
+  "name": "omux-windows",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Omux Windows desktop workspace",
+  "license": "MIT",
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "check": "node scripts/check.cjs",
+    "test": "node --test",
+    "build": "node scripts/build.cjs",
+    "start": "node scripts/start.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.5.0"
+  }
+}

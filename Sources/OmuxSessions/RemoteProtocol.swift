@@ -69,7 +69,7 @@ public enum RemoteSessionError: LocalizedError {
 
 struct RemoteRequest: Codable {
     enum Operation: String, Codable {
-        case list, screen, input, reply, receipt, redeem, authenticate
+        case list, screen, input, reply, receipt, redeem, authenticate, commandPermission
         case attachmentStart, attachmentChunk, attachmentFinish, attachmentCancel
         case previewList, previewOpen
     }
@@ -82,6 +82,10 @@ struct RemoteRequest: Codable {
     var includeAppearance: Bool? = nil
     var includeScrollback: Bool? = nil
     var attachmentName: String? = nil
+    var uploadFolder: String? = nil
+    var uploadConflict: String? = nil
+    var approvalToken: Data? = nil
+    var approveCommand: Bool? = nil
     var previewPort: UInt16? = nil
 }
 
@@ -95,6 +99,8 @@ struct RemoteReply: Codable {
     var pairingPort: UInt16?
     var pairingKey: Data?
     var viewOnly: Bool?
+    var uploadedName: String?
+    var uploadNameConflict: Bool?
 }
 
 enum RemoteTLS {
@@ -113,7 +119,12 @@ enum RemoteTLS {
         let secret = key.withUnsafeBytes { DispatchData(bytes: $0) }
         let identity = Data("omux-mobile-v2".utf8).withUnsafeBytes { DispatchData(bytes: $0) }
         sec_protocol_options_add_pre_shared_key(options, secret as __DispatchData, identity as __DispatchData)
-        return NWParameters(tls: tls, tcp: .init())
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 30
+        tcp.keepaliveInterval = 10
+        tcp.keepaliveCount = 3
+        return NWParameters(tls: tls, tcp: tcp)
     }
 }
 
@@ -122,6 +133,7 @@ final class RemotePeer {
     private static let frameLimit = 1_048_576
     private let connection: NWConnection
     private let requiresTLS: Bool
+    private let frameReadTimeout: Duration
     private var buffer = Data()
     private var closed = false
     private var deadline: Task<Void, Never>?
@@ -143,9 +155,10 @@ final class RemotePeer {
 
     private func scheduleReadDeadline() {
         readDeadline?.cancel()
-        let delay: Duration = buffer.isEmpty ? .seconds(90) : .seconds(8)
-        readDeadline = Task { [weak self] in
-            try? await Task.sleep(for: delay)
+        readDeadline = nil
+        guard !buffer.isEmpty else { return }
+        readDeadline = Task { [weak self, frameReadTimeout] in
+            try? await Task.sleep(for: frameReadTimeout)
             if !Task.isCancelled { self?.close(RemoteSessionError.timeout) }
         }
     }
@@ -156,9 +169,10 @@ final class RemotePeer {
     var onFrame: ((Data) -> Void)?
     var onClose: ((any Error) -> Void)?
 
-    init(_ connection: NWConnection, requiresTLS: Bool = true) {
+    init(_ connection: NWConnection, requiresTLS: Bool = true, frameReadTimeout: Duration = .seconds(8)) {
         self.connection = connection
         self.requiresTLS = requiresTLS
+        self.frameReadTimeout = frameReadTimeout
     }
 
     func start() {
@@ -179,7 +193,6 @@ final class RemotePeer {
                         }
                     }
                     self.deadline?.cancel()
-                    if self.enforcesReadDeadlines { self.scheduleReadDeadline() }
                     self.onReady?()
                     self.receive()
                 case .failed(let error): self.close(error)

@@ -239,6 +239,7 @@ final class Workspace: Identifiable {
     var name = ""
     var note = ""
     var group = ""
+    var isPinned = false
     var connection: WorkspaceConnection?
     var tmuxMirror: TmuxMirror?
     var sshForwards: [SSHPortForward] = []
@@ -255,6 +256,18 @@ final class Workspace: Identifiable {
     var defaultTitle: String { folder.lastPathComponent.isEmpty ? "/" : folder.lastPathComponent }
     var title: String { name.isEmpty ? defaultTitle : name }
     var focusedPane: Pane { tree.panes.first { $0.id == focusedPaneID } ?? tree.panes[0] }
+
+    var runningTerminalCloseWarning: String? {
+        let running = tree.panes.flatMap(\.tabs).compactMap { tab -> TerminalSession? in
+            guard case .terminal(let terminal) = tab.content, terminal.hasRunningWork else { return nil }
+            return terminal
+        }
+        guard !running.isEmpty else { return nil }
+        if running.allSatisfy({ $0.persistence != nil }) {
+            return "Terminal commands or coding agents are still running. You can reconnect to these terminals from Recently Closed."
+        }
+        return "Terminal commands or coding agents are still running. Closing this workspace may stop them."
+    }
 
     func toggleTmuxMirror() {
         if let tmuxMirror {

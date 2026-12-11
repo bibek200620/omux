@@ -194,6 +194,7 @@ final class WorkspaceWindows {
                 MainActor.assumeIsolated {
                     self?.screenLocked = locked
                     self?.updateMobileAvailability()
+                    if !locked { self?.resumeAccount() }
                 }
             })
         }
@@ -212,9 +213,12 @@ final class WorkspaceWindows {
             await self?.services.deviceSharing.unpublish(project: project, session: session)
         }
         accountTask = Task { [weak self] in
-            guard let self else { return }
-            await services.account.restore()
-            updateSharing()
+            await self?.restoreAccount()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { break }
+                guard let account = self?.services.account else { break }
+                await account.maintainSession()
+            }
         }
         let host = LocalControlHost(events: { [services] in services.sessions.events() }) { [weak self] command in
             await self?.reply(to: command) ?? LocalCommandReply(error: "Omux is closing.")
@@ -225,6 +229,21 @@ final class WorkspaceWindows {
         } catch {
             NSLog("omux local control: %@", error.localizedDescription)
         }
+    }
+
+    func resumeAccount() {
+        let account = services.account
+        guard account.phase == .signedIn || account.needsKeychainAccess || account.canRetrySession else { return }
+        Task { await restoreAccount() }
+    }
+
+    private func restoreAccount() async {
+        if services.account.phase == .signedIn {
+            await services.account.maintainSession()
+        } else {
+            await services.account.restore()
+        }
+        updateSharing()
     }
 
     func updateSharing() {
