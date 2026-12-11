@@ -18,18 +18,19 @@
     <span id="folder">Home</span>
   </header>
   <div class="toolbar">
-    <nav id="tabs" aria-label="Workspace tabs"></nav>
-    <button id="new-tab" type="button" title="New terminal tab">New Tab</button>
+    <nav id="tabs" aria-label="Workspace tabs" title="Switch tabs with Ctrl+Page Up or Ctrl+Page Down" aria-keyshortcuts="Control+PageUp Control+PageDown"></nav>
+    <button id="new-tab" type="button" title="New terminal tab (Ctrl+Shift+T)" aria-keyshortcuts="Control+Shift+T">New Tab</button>
     <div class="actions">
       <select id="profile" aria-label="Shell for new terminals">
         <option value="powershell">PowerShell</option>
         <option value="cmd">Command Prompt</option>
+        <optgroup id="wsl-profiles" label="WSL" hidden></optgroup>
       </select>
-      <button id="split-right" type="button">Split Right</button>
-      <button id="split-down" type="button">Split Down</button>
+      <button id="split-right" type="button" title="Split right (Ctrl+Shift+D)" aria-keyshortcuts="Control+Shift+D">Split Right</button>
+      <button id="split-down" type="button" title="Split down (Ctrl+Shift+E)" aria-keyshortcuts="Control+Shift+E">Split Down</button>
     </div>
   </div>
-  <main id="panes" aria-label="Terminal panes"></main>
+  <main id="panes" aria-label="Terminal panes" aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown"></main>
   <footer><span id="status" role="status">Loading workspace…</span><span id="runtime"></span></footer>
 </body>
 </html>

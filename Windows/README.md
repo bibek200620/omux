@@ -1,7 +1,7 @@
 # Omux for Windows
 
 Omux for Windows is a preview for Windows 11 x64. Open a local project folder,
-then use PowerShell and Command Prompt in tabs or resizable panes. Omux restores
+then use PowerShell, Command Prompt, or an installed WSL distribution in tabs or resizable panes. Omux restores
 the project and layout with fresh shells the next time it opens.
 
 ## Download and install
@@ -21,15 +21,39 @@ remove it. Workspace metadata stays under `%APPDATA%\Omux`.
 
 ## Start a workspace
 
-- Use **Open Folder…** to select the starting directory. Opening a different
+1. Use **Open Folder…** to select the starting directory. Opening a different
   folder closes the existing shells after confirmation.
-- Choose **PowerShell** or **Command Prompt**, then use **New Tab**, **Split
-  Right**, or **Split Down**. PowerShell uses the standard PowerShell 7
-  installation when present and falls back to Windows PowerShell.
-- Click a pane to focus it. Drag the divider or focus it and use the arrow keys
+2. Use the shell picker to choose **PowerShell**, **Command Prompt**, or one
+   of the installed **WSL** distributions. PowerShell uses PowerShell 7 when
+   installed and falls back to Windows PowerShell.
+3. Click **New Tab** for another terminal or **Split Right** or **Split Down**
+   to keep two terminals visible. The picker applies to the new terminal.
+4. Click a pane to focus it. Drag the divider or focus it and use the arrow keys
   to resize. Use `Ctrl+C` to interrupt the active command and `Ctrl+V` to paste.
-- An exited pane keeps its output visible. Use **Restart Shell** to open a fresh
+5. An exited pane keeps its output visible. Use **Restart Shell** to open a fresh
   shell. If a saved project folder is missing, use **Open Folder…** to recover.
+
+WSL profiles appear after Omux checks for installed distributions. To set one
+up, follow Microsoft's [WSL installation guide](https://learn.microsoft.com/en-us/windows/wsl/install),
+start the distribution once, then reopen the shell picker. Omux opens the
+translated project directory when the selected distribution can access it. With
+no project, or if Linux cannot open the directory, the shell starts in the
+distribution's home directory. Omux shows a message in the pane when it falls back.
+
+### Keyboard shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| New tab | `Ctrl+Shift+T` |
+| Split right | `Ctrl+Shift+D` |
+| Split down | `Ctrl+Shift+E` |
+| Previous or next tab | `Ctrl+Page Up` / `Ctrl+Page Down` |
+| Focus the previous or next pane | `Ctrl+Shift+Page Up` / `Ctrl+Shift+Page Down` |
+| Close the active pane | `Ctrl+Shift+W` |
+
+The shortcuts work with a terminal or toolbar control focused. Tab and pane
+navigation wrap at the ends. Closing a tab's final pane closes that tab, and
+closing the final tab opens a fresh terminal.
 
 ## Build from source
 
@@ -53,7 +77,7 @@ installer from macOS with NSIS installed.
 ## Verify the preview
 
 The Windows CI job installs the packaged app, exercises PowerShell input,
-multiline paste, Command Prompt in a second pane, Ctrl+C, resizing, reopening
+multiline paste, Command Prompt in a second pane, Ctrl+C, keyboard navigation and layout actions, resizing, reopening
 the saved layout, and uninstall. It uploads the download after those checks
 pass. The artifact includes the checksum and a verification record with the
 runner OS and commit. Run the same installer test from a disposable Windows

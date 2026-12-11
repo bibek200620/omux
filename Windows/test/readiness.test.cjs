@@ -25,7 +25,8 @@ function page(runRenderer = true, change = () => {}) {
     document: {
       title: 'Omux', styleSheets: [{ href: 'omux://app/styles.css', cssRules: [{}] }],
       querySelector: selector => selector === 'h1' ? nodes.heading : selector === 'header img' ? nodes.logo : null,
-      getElementById: id => nodes[id] || { addEventListener() {} }
+      getElementById: id => nodes[id] || { addEventListener() {} },
+      addEventListener() {}
     }
   };
   change(context, nodes);

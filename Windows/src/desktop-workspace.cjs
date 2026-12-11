@@ -51,6 +51,7 @@ function attachWorkspace({ ipcMain, dialog, window, userData }) {
         choosingFolder = false;
       }
     },
+    'terminal:wsl-profiles': () => stopping ? [] : terminals.wslProfiles(),
     'terminal:start': request => {
       if (stopping) throw new Error('The workspace is closing.');
       return terminals.start(request, workspace.folder);

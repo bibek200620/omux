@@ -30,6 +30,7 @@ button:focus-visible, select:focus-visible, .divider:focus-visible { outline: 2p
 .tab button:last-child { border-left: 0; border-radius: 0 5px 5px 0; }
 .tab button[aria-current="true"] { color: #dcecff; background: #213b55; }
 .actions { display: flex; gap: 6px; margin-left: auto; }
+#profile { max-width: 200px; }
 #panes { padding: 7px; overflow: hidden; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .split { display: grid; min-width: 0; min-height: 0; }
 .divider { background: transparent; touch-action: none; }
@@ -39,7 +40,7 @@ button:focus-visible, select:focus-visible, .divider:focus-visible { outline: 2p
 .terminal-pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 6px; }
 .terminal-pane.selected { border-color: #527fa9; }
 .pane-header { min-height: 35px; gap: 7px; padding: 3px 7px; background: var(--panel); }
-.pane-header strong { white-space: nowrap; }
+.pane-header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-status { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .pane-status.error, #status.error { color: #ffb3a7; }
 .terminal-view { min-width: 0; min-height: 0; overflow: hidden; padding: 6px 8px; }
