@@ -305,6 +305,16 @@ private struct TerminalList: View {
                     "No Terminals", systemImage: "terminal",
                     description: Text("Open a terminal in omux on your Mac.")
                 )
+            } else if matchingTerminals.isEmpty {
+                ContentUnavailableView {
+                    Label("No Results", systemImage: "magnifyingglass")
+                } description: {
+                    Text("No terminals match \"\(search)\".")
+                } actions: {
+                    Button("Clear Search") {
+                        search = ""
+                    }
+                }
             }
         }
         .navigationTitle("Terminals")
