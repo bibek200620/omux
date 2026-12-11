@@ -1,8 +1,9 @@
-const { app, BrowserWindow, dialog, protocol, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, session } = require('electron');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { APP_URL, CSP, assetForURL } = require('./assets.cjs');
 const { READINESS_SCRIPT, READY_MARKER, assertDesktopReady } = require('./readiness.cjs');
+const { attachWorkspace } = require('./desktop-workspace.cjs');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'omux', privileges: { standard: true, secure: true, supportFetchAPI: true } }
@@ -23,7 +24,8 @@ function failStartup(step, error) {
   if (failing) return;
   failing = true;
   clearTimeout(startupTimer);
-  const message = `${step}: ${error.message || String(error)}\n\nFrom Windows, run npm run build and npm start again. See Windows/README.md for requirements.`;
+  const recovery = app.isPackaged ? 'Reinstall the Windows preview and try again.' : 'Run npm run build and npm start again.';
+  const message = `${step}: ${error.message || String(error)}\n\n${recovery}`;
   console.error(`[Omux startup] ${message}`);
   dialog.showErrorBox('Omux could not start', message);
   app.exit(1);
@@ -62,6 +64,7 @@ async function openWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('will-redirect', event => event.preventDefault());
+  attachWorkspace({ ipcMain, dialog, window, userData: app.getPath('userData') });
   window.webContents.on('preload-error', (_event, _file, error) => failStartup('Load preload', error));
   window.webContents.on('render-process-gone', (_event, details) => failStartup('Run renderer', new Error(details.reason)));
   window.on('closed', () => { window = null; });
@@ -83,6 +86,16 @@ async function openWindow() {
     clearTimeout(startupTimer);
     console.log('[Omux startup] Desktop page loaded; window shown.');
     console.log(READY_MARKER);
+    if (process.env.OMUX_USER_DATA_DIR && process.argv.includes('--verify-preview')) {
+      try {
+        await require('./preview-smoke.cjs').verifyPreview(window);
+        window.close();
+      } catch (error) {
+        console.error('[Omux preview test]', error);
+        window.destroy();
+        app.exit(1);
+      }
+    }
   }
 }
 

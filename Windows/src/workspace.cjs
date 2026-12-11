@@ -1,0 +1,71 @@
+const { randomUUID } = require('node:crypto');
+const { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } = require('node:fs');
+const path = require('node:path');
+
+const MAX_PANES = 16;
+const isID = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+const isProfile = value => value === 'powershell' || value === 'cmd';
+
+function freshWorkspace(folder = null) {
+  const tab = { id: randomUUID(), tree: { id: randomUUID(), profile: 'powershell' } };
+  tab.active = tab.tree.id;
+  return { version: 1, folder, active: tab.id, tabs: [tab] };
+}
+
+function validateWorkspace(data, folder) {
+  if (data?.version !== 1 || !Array.isArray(data.tabs) || !data.tabs.length || data.tabs.length > MAX_PANES) {
+    throw new Error('Invalid workspace layout.');
+  }
+  const ids = new Set();
+  let count = 0;
+  function visitID(id) {
+    if (!isID(id) || ids.has(id)) throw new Error('Invalid workspace ID.');
+    ids.add(id);
+    return id;
+  }
+  function visitTree(node, panes, depth) {
+    if (!node || depth >= MAX_PANES) throw new Error('Invalid pane tree.');
+    if (node.axis === 'columns' || node.axis === 'rows') {
+      if (!Number.isFinite(node.ratio) || node.ratio < 0.15 || node.ratio > 0.85) throw new Error('Invalid split size.');
+      return {
+        axis: node.axis, ratio: node.ratio,
+        first: visitTree(node.first, panes, depth + 1), second: visitTree(node.second, panes, depth + 1)
+      };
+    }
+    if (!isProfile(node.profile) || ++count > MAX_PANES) throw new Error('Invalid terminal pane.');
+    const id = visitID(node.id);
+    panes.add(id);
+    return { id, profile: node.profile };
+  }
+  const tabs = data.tabs.map(tab => {
+    const panes = new Set();
+    const id = visitID(tab?.id);
+    const tree = visitTree(tab.tree, panes, 0);
+    return { id, tree, active: panes.has(tab.active) ? tab.active : panes.values().next().value };
+  });
+  return { version: 1, folder, active: tabs.some(tab => tab.id === data.active) ? data.active : tabs[0].id, tabs };
+}
+
+function loadWorkspace(file) {
+  try {
+    if (statSync(file).size > 64 * 1024) throw new Error('Workspace file is too large.');
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    const folder = typeof data.folder === 'string' && path.isAbsolute(data.folder) ? data.folder : null;
+    return validateWorkspace(data, folder);
+  } catch {
+    return freshWorkspace();
+  }
+}
+
+function saveWorkspace(file, workspace) {
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    writeFileSync(temporary, JSON.stringify(workspace), { mode: 0o600, flag: 'wx' });
+    renameSync(temporary, file);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+
+module.exports = { MAX_PANES, isID, isProfile, freshWorkspace, validateWorkspace, loadWorkspace, saveWorkspace };

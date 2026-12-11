@@ -1,0 +1,89 @@
+const { writeFile } = require('node:fs/promises');
+const path = require('node:path');
+
+// These functions run in the same sandboxed renderer a user interacts with.
+async function exerciseLayout(restoring) {
+  const find = selector => document.querySelector(selector);
+  const panes = () => [...document.querySelectorAll('.terminal-pane')];
+  const active = () => find('.terminal-pane.selected');
+  const output = pane => pane.querySelector('.xterm-rows')?.textContent ?? '';
+  async function waitFor(description, predicate) {
+    const expires = Date.now() + 15_000;
+    while (Date.now() < expires) {
+      if (await predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error(`${description}. ${panes().map(pane => pane.innerText).join('\n')}`);
+  }
+  function input(pane, value) {
+    const textarea = pane.querySelector('textarea');
+    textarea.focus();
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    textarea.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    textarea.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true
+    }));
+  }
+
+  await waitFor('Start both shell profiles', () => panes().length === (restoring ? 2 : 1) &&
+    panes().every(pane => pane.dataset.state === 'running'));
+  const first = panes()[0];
+  if (restoring) {
+    if (first.dataset.profile !== 'powershell' || panes()[1].dataset.profile !== 'cmd' ||
+        active() !== panes()[1] || find('.divider')?.getAttribute('aria-valuenow') !== '55') {
+      throw new Error('The saved split, selection, and shell profiles were not restored.');
+    }
+    if (output(first).includes('OMUX-PS-READY')) throw new Error('A restored shell displayed old output.');
+    return { restored: true };
+  }
+
+  input(first, "function global:prompt { 'omux-check> ' }; $omuxWidth = $Host.UI.RawUI.WindowSize.Width; Write-Output ('OMUX-PS-'+'READY');\nWrite-Output ('OMUX-CWD-' + (Test-Path -LiteralPath 'omux-preview-probe.txt'))");
+  await waitFor('Receive PowerShell output from a multiline paste in the project folder',
+    () => output(first).includes('OMUX-PS-READY') && output(first).includes('OMUX-CWD-True') &&
+      output(first).trimEnd().endsWith('omux-check>'));
+  input(first, "Write-Output ('OMUX-'+'WAITING'); Start-Sleep -Seconds 60");
+  await waitFor('Start a long-running command', () => output(first).includes('OMUX-WAITING'));
+
+  find('#profile').value = 'cmd';
+  find('#split-right').click();
+  await waitFor('Start Command Prompt beside the running PowerShell command', () =>
+    panes().length === 2 && active()?.dataset.profile === 'cmd' && active().dataset.state === 'running');
+  const second = active();
+  input(second, 'echo OMUX-^CMD');
+  await waitFor('Receive Command Prompt output', () => output(second).includes('OMUX-CMD'));
+  if (output(first).includes('OMUX-CMD')) throw new Error('Command Prompt output reached the PowerShell pane.');
+
+  const divider = find('.divider');
+  divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  await waitFor('Save the resized divider', async () => (await window.omux.workspace.load()).tabs[0].tree.ratio === 0.55);
+  const textarea = first.querySelector('textarea');
+  textarea.focus();
+  textarea.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'c', code: 'KeyC', keyCode: 67, ctrlKey: true, bubbles: true, cancelable: true
+  }));
+  await waitFor('PowerShell prompt to recover after Ctrl+C', () => output(first).trimEnd().endsWith('omux-check>'));
+  input(first, "Write-Output ('OMUX-'+'RESUMED'); Write-Output ('OMUX-SIZED-' + ($Host.UI.RawUI.WindowSize.Width -lt $omuxWidth))");
+  await waitFor('PowerShell to accept commands after Ctrl+C and report the new PTY width',
+    () => output(first).includes('OMUX-RESUMED') && output(first).includes('OMUX-SIZED-True'));
+  input(second, 'exit 7');
+  await waitFor('Keep the exited Command Prompt pane and its output visible',
+    () => second.dataset.state === 'exited' && second.querySelector('.pane-status').textContent === 'Shell exited (7)' &&
+      output(second).includes('OMUX-CMD'));
+  await waitFor('Restore the active pane selection', async () => {
+    second.querySelector('textarea').focus();
+    return (await window.omux.workspace.load()).tabs[0].active === second.dataset.pane;
+  });
+  return { restored: false };
+}
+
+async function verifyPreview(window) {
+  const restoring = process.env.OMUX_VERIFY_RESTORE === '1';
+  const contents = window.webContents;
+  const result = await contents.executeJavaScript(`(${exerciseLayout.toString()})(${restoring})`, true);
+  const file = path.join(process.env.OMUX_USER_DATA_DIR, restoring ? 'restore-check.json' : 'preview-check.json');
+  await writeFile(file, JSON.stringify({ ...result, electron: process.versions.electron, arch: process.arch }));
+  console.log('[Omux preview test] PASS', file);
+}
+
+module.exports = { verifyPreview };

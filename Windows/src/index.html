@@ -4,27 +4,32 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Omux</title>
+  <link rel="stylesheet" href="xterm.css">
   <link rel="stylesheet" href="styles.css">
+  <script src="xterm.js" defer></script>
+  <script src="fit.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
   <header>
-    <img src="omux-icon.png" width="40" height="40" alt="">
-    <strong>Omux</strong>
-    <span class="badge">Windows preview</span>
+    <img src="omux-icon.png" width="30" height="30" alt="">
+    <h1>Omux</h1>
+    <button id="open-folder" type="button">Open Folder…</button>
+    <span id="folder">Home</span>
   </header>
-  <main>
-    <section aria-labelledby="welcome">
-      <p class="eyebrow">A place for your development workspace</p>
-      <h1 id="welcome">Welcome to Omux</h1>
-      <p class="intro">The Windows app is taking shape. This first preview establishes the desktop window.</p>
-      <div class="next">
-        <h2>Interactive terminals are next</h2>
-        <p>PowerShell, project folders, tabs, and split panes will arrive in the following milestones.</p>
-      </div>
-      <p id="status" role="status">Starting the desktop preview…</p>
-    </section>
-  </main>
-  <footer><span>Omux · Windows</span><span id="runtime"></span></footer>
+  <div class="toolbar">
+    <nav id="tabs" aria-label="Workspace tabs"></nav>
+    <button id="new-tab" type="button" title="New terminal tab">New Tab</button>
+    <div class="actions">
+      <select id="profile" aria-label="Shell for new terminals">
+        <option value="powershell">PowerShell</option>
+        <option value="cmd">Command Prompt</option>
+      </select>
+      <button id="split-right" type="button">Split Right</button>
+      <button id="split-down" type="button">Split Down</button>
+    </div>
+  </div>
+  <main id="panes" aria-label="Terminal panes"></main>
+  <footer><span id="status" role="status">Loading workspace…</span><span id="runtime"></span></footer>
 </body>
 </html>

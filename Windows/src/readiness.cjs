@@ -20,7 +20,7 @@ const READINESS_SCRIPT = `(() => {
 
 function assertDesktopReady(result, electronVersion) {
   const expected = {
-    url: APP_URL, title: 'Omux', heading: 'Welcome to Omux',
+    url: APP_URL, title: 'Omux', heading: 'Omux',
     status: 'Desktop preview ready.', runtime: `Electron ${electronVersion}`,
     platform: 'win32', electronVersion, logoLoaded: true, stylesLoaded: true, nodeExposed: false
   };
