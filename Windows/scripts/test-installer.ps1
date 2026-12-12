@@ -67,6 +67,9 @@ try {
     $restored = Test-InstalledPreview $executable 'restore-check.json'
     if ($first.arch -ne 'x64' -or -not $restored.restored) { throw 'Expected x64 and a restored workspace.' }
     if (-not (Test-Path -LiteralPath $backup -PathType Leaf)) { throw 'The app did not preserve a workspace backup.' }
+    if ((Get-FileHash -LiteralPath $layout).Hash -ne (Get-FileHash -LiteralPath $backup).Hash) {
+        throw 'The workspace backup does not match the saved recovery fixture.'
+    }
     Set-Content -Encoding utf8NoBOM -LiteralPath $layout -Value '{'
     $env:OMUX_VERIFY_RECOVERY = '1'
     $recovered = Test-InstalledPreview $executable 'recover-check.json'

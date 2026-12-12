@@ -60,6 +60,11 @@ async function exerciseLayout(restoring, recovering) {
     await waitFor('Receive output from both restored shells before closing the window', () =>
       output(first).includes('OMUX-RESTORED-PS') && output(second).includes('OMUX-RESTORED-CMD') &&
       panes().every(pane => pane.dataset.state === 'running'));
+    if (!recovering) {
+      // The commands above change focus. Match the backup to the final selection before corrupting the primary.
+      await waitForPaneFocus(second, 'Save the active pane for the recovery check');
+      await window.omux.workspace.save(await window.omux.workspace.load());
+    }
     return { restored: true, recovered: recovering };
   }
 
@@ -113,8 +118,6 @@ async function exerciseLayout(restoring, recovering) {
   if (tabs().length !== 1 || panes()[0] !== first) throw new Error('The close shortcut did not close the last pane and its tab.');
   if (active() !== second) shortcut(active().querySelector('textarea'), 'PageDown');
   await waitForPaneFocus(second, 'Save the active Command Prompt pane for workspace restore');
-  // Save once more so both the current layout and its previous copy match the fixture.
-  await window.omux.workspace.save(await window.omux.workspace.load());
   return { restored: false };
 }
 
