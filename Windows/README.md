@@ -6,7 +6,7 @@ the project and layout with fresh shells the next time it opens.
 
 ## Download and install
 
-1. Sign in to GitHub and open a passing [Build and test run](https://github.com/bibek200620/omux/actions/workflows/build.yml?query=branch%3Amain) with a **Windows x64 installer and terminal tests** job.
+1. Sign in to GitHub and open a passing [Build and test run](https://github.com/Omnix-hq/omux/actions/workflows/build.yml?query=branch%3Amain) with a **Windows x64 installer and terminal tests** job.
 2. In **Artifacts**, download **omux-windows-x64-preview-…** and extract the ZIP.
 3. Verify the installer with `Get-FileHash .\omux-windows-x64-*-setup.exe -Algorithm SHA256` and compare the result with `SHA256SUMS.txt`.
 4. Run the versioned setup executable and open **Omux** from the Start menu.
@@ -83,7 +83,7 @@ pass. The artifact includes the checksum and a verification record with the
 runner OS and commit. Run the same installer test from a disposable Windows
 account with `pwsh -File ./scripts/test-installer.ps1` after packaging.
 
-For the [clean Windows 11 check](https://github.com/bibek200620/omux/issues/56),
+For the [clean Windows 11 check](https://github.com/Omnix-hq/omux/issues/56),
 use a fresh x64 VM and a standard user. Install the artifact, launch from
 Start, open a folder containing spaces and Unicode, and run independent
 commands in a PowerShell and a Command Prompt pane. Reopen the app to verify

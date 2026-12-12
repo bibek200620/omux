@@ -7,8 +7,8 @@
 <p align="center">A native macOS terminal workspace with split panes, local web previews, and paired mobile access.</p>
 
 <p align="center">
-  <a href="https://github.com/bibek200620/omux/actions/workflows/build.yml"><img alt="Build and test workflow" src="https://github.com/bibek200620/omux/actions/workflows/build.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/bibek200620/omux/releases"><img alt="Omux release version" src="https://img.shields.io/github/v/release/bibek200620/omux?include_prereleases"></a>
+  <a href="https://github.com/Omnix-hq/omux/actions/workflows/build.yml"><img alt="Build and test workflow" src="https://github.com/Omnix-hq/omux/actions/workflows/build.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/Omnix-hq/omux/releases"><img alt="Omux release version" src="https://img.shields.io/github/v/release/Omnix-hq/omux?include_prereleases"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
@@ -22,7 +22,7 @@
 
 ## Part of the Omnix ecosystem
 
-Omux hosts terminals on your Mac. Pair it with [Omnix App](https://github.com/bibek200620/Omnix-App) to reach them from your phone. You can run [Omnix CLI](https://github.com/bibek200620/Omnix-CLI) in an Omux terminal and optionally link the CLI to the [hosted Omnix workspace](https://www.omni-x.co.in/). [Explore the Omnix ecosystem](https://www.omni-x.co.in/ecosystem).
+Omux hosts terminals on your Mac. Pair it with [Omnix App](https://github.com/bibek200620/Omnix-App) to reach them from your phone. You can run [Omnix CLI](https://github.com/Omnix-hq/Omnix-CLI) in an Omux terminal and optionally link the CLI to the [hosted Omnix workspace](https://www.omni-x.co.in/). [Explore the Omnix ecosystem](https://www.omni-x.co.in/ecosystem).
 
 ## Explore Omux
 
@@ -37,11 +37,11 @@ See the [macOS editor and Files panel](docs/user-guide.md#desktop-controls) in t
 | Platform | Download or build | Requirements |
 | --- | --- | --- |
 | Windows preview | [Install Omux and open your first workspace](Windows/README.md) | Windows 11 x64. PowerShell, Command Prompt, WSL, and local workspaces. |
-| macOS | [Download the preview ZIP](https://github.com/bibek200620/omux/releases) or build below | macOS 14+. The preview ZIP is Apple Silicon. |
+| macOS | [Download the preview ZIP](https://github.com/Omnix-hq/omux/releases) or build below | macOS 14+. The preview ZIP is Apple Silicon. |
 | Android | [Get the Android app on GitHub][omnix-mobile-latest] ![Latest Omnix Android version][omnix-mobile-version] | Android 8.0+ on ARM64 |
 | iPhone | [Build and run the Xcode project](Mobile/README.md) | iOS 17+, compatible Xcode, and device signing |
 
-The 0.1.0 and 0.1.1 Mac downloads use ad-hoc signing and were released without notarization. [Omux release notes and checksums](https://github.com/bibek200620/omux/releases)
+The 0.1.0 and 0.1.1 Mac downloads use ad-hoc signing and were released without notarization. [Omux release notes and checksums](https://github.com/Omnix-hq/omux/releases)
 
 On Mac, a blue dot in the toolbar lets you download an update and relaunch from inside Omux. You can also use **Omux → Check for Updates…**. The Omnix-App release page lists the current mobile downloads and their checksums. [In-app updates](docs/app-updates.md)
 
@@ -54,7 +54,7 @@ On Mac, a blue dot in the toolbar lets you download an update and relaunch from 
 Install Swift 6.2 or later.
 
 ```sh
-git clone https://github.com/bibek200620/omux.git
+git clone https://github.com/Omnix-hq/omux.git
 cd omux
 ./scripts/build-app.sh
 open dist/omux.app
@@ -133,13 +133,13 @@ flowchart LR
 | [CodeQL](.github/workflows/codeql.yml) | Pushes to `main`, weekly, or manual run | Swift and Java/Kotlin code scanning |
 | [Package preview release](.github/workflows/release.yml) | A pushed `v*` tag | Notarized Apple Silicon ZIP, signed macOS appcast, checksums, and a link to the latest Omnix-App Android download |
 
-Verify the Omux Mac ZIP with `gh attestation verify <file> --repo bibek200620/omux`. Use the checksums published with the [Omnix-App release][omnix-mobile-latest] to verify its APK.
+For new, attested Omux Mac ZIPs, use `gh attestation verify <file> --repo Omnix-hq/omux`. For an older attestation, verify against its original signing repository and provenance; the repository transfer does not re-sign existing archives. Ad-hoc previews without attestations must be checked against their published checksums. Use the checksums published with the [Omnix-App release][omnix-mobile-latest] to verify its APK.
 
 ## Community
 
-- **Ask a question** in [GitHub Discussions Q&A](https://github.com/bibek200620/omux/discussions/14).
-- **Propose a decision** in the [project decision log](https://github.com/bibek200620/omux/discussions/13). Include the problem, proposed behavior, trade-offs, and verification.
-- **Pick an issue** from the [contributor backlog](https://github.com/bibek200620/omux/issues), including [good first issues](https://github.com/bibek200620/omux/labels/good%20first%20issue).
+- **Ask a question** in [GitHub Discussions Q&A](https://github.com/Omnix-hq/omux/discussions/14).
+- **Propose a decision** in the [project decision log](https://github.com/Omnix-hq/omux/discussions/13). Include the problem, proposed behavior, trade-offs, and verification.
+- **Pick an issue** from the [contributor backlog](https://github.com/Omnix-hq/omux/issues), including [good first issues](https://github.com/Omnix-hq/omux/labels/good%20first%20issue).
 - **Send a patch** using the [contributing guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
 - **Report a vulnerability privately** using the [security policy](SECURITY.md).
 
@@ -147,7 +147,7 @@ Verify the Omux Mac ZIP with `gh attestation verify <file> --repo bibek200620/om
 
 Thanks to everyone who has contributed a merged pull request to Omux.
 
-[View contributor credits and merged PR totals](https://github.com/bibek200620/omux/blob/contributor-credits/CONTRIBUTORS.md).
+[View contributor credits and merged PR totals](https://github.com/Omnix-hq/omux/blob/contributor-credits/CONTRIBUTORS.md).
 <!-- CONTRIBUTORS:START -->
 
 | Contributor | Merged PRs |
