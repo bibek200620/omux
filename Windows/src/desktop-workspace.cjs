@@ -1,14 +1,16 @@
 const path = require('node:path');
 const { APP_URL } = require('./assets.cjs');
-const { freshWorkspace, validateWorkspace, loadWorkspace, saveWorkspace } = require('./workspace.cjs');
+const { MAX_PANES, isID, freshWorkspace, validateWorkspace, loadWorkspace, saveWorkspace } = require('./workspace.cjs');
 const { isDirectory, terminalSessions } = require('./terminal.cjs');
 
-function attachWorkspace({ ipcMain, dialog, window, userData, preview }) {
+function attachWorkspace({
+  ipcMain, dialog, window, userData, preview, terminals = terminalSessions(window.webContents)
+}) {
   const owner = window.webContents;
-  const terminals = terminalSessions(owner);
   const file = path.join(userData, 'workspace-v1.json');
   let workspace = loadWorkspace(file);
   let choosingFolder = false;
+  let confirmingClose = false;
   let stopping = false;
   function stop() {
     stopping = true;
@@ -28,7 +30,7 @@ function attachWorkspace({ ipcMain, dialog, window, userData, preview }) {
       workspace = saved;
     },
     'workspace:open': async () => {
-      if (choosingFolder || stopping) return null;
+      if (choosingFolder || confirmingClose || stopping) return null;
       choosingFolder = true;
       try {
         const options = { title: 'Open Project Folder', properties: ['openDirectory'] };
@@ -62,6 +64,26 @@ function attachWorkspace({ ipcMain, dialog, window, userData, preview }) {
     },
     'terminal:write': (id, value) => terminals.write(id, value),
     'terminal:resize': (id, cols, rows) => terminals.resize(id, cols, rows),
+    'terminal:confirm-close': async ids => {
+      if (!Array.isArray(ids) || ids.length > MAX_PANES || !ids.every(isID)) {
+        throw new Error('Invalid terminal close request.');
+      }
+      if (confirmingClose || choosingFolder || stopping || owner.isDestroyed()) return false;
+      const count = new Set(ids.filter(terminals.isLive)).size;
+      if (!count) return true;
+      confirmingClose = true;
+      try {
+        const { response } = await dialog.showMessageBox(window, {
+          type: 'question',
+          message: count === 1 ? 'Close the running terminal?' : `Close ${count} running terminals?`,
+          detail: 'Closing stops the shells and any commands running in them.',
+          buttons: ['Cancel', 'Close'], cancelId: 0, defaultId: 0
+        });
+        return response === 1 && !stopping && !owner.isDestroyed();
+      } finally {
+        confirmingClose = false;
+      }
+    },
     'terminal:close': id => terminals.close(id)
   };
   for (const [channel, handler] of Object.entries(handlers)) {

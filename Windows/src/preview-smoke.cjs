@@ -99,12 +99,20 @@ async function exerciseLayout(restoring) {
   if (tabs().length !== 2 || panes().length !== 1) throw new Error('The new-tab shortcut did not create a tab.');
   shortcut(active().querySelector('textarea'), 'E');
   if (!find('.split.rows') || panes().length !== 2) throw new Error('The split-down shortcut did not create a pane.');
+  async function exitActiveShell() {
+    const pane = active();
+    await waitFor('Start the disposable shell before closing it', () => pane.dataset.state === 'running');
+    input(pane, 'exit');
+    await waitFor('The shell has exited and needs no confirmation', () => pane.dataset.state === 'exited');
+  }
+  await exitActiveShell();
   shortcut(active().querySelector('textarea'), 'W');
   if (tabs().length !== 2 || panes().length !== 1) throw new Error('The close shortcut did not close the active pane.');
   shortcut(find('#new-tab'), 'PageUp', false);
   if (panes()[0] !== first) throw new Error('The previous-tab shortcut did not select the original tab.');
   shortcut(active().querySelector('textarea'), 'PageDown', false);
   if (panes().length !== 1) throw new Error('The next-tab shortcut did not select the new tab.');
+  await exitActiveShell();
   shortcut(active().querySelector('textarea'), 'W');
   if (tabs().length !== 1 || panes()[0] !== first) throw new Error('The close shortcut did not close the last pane and its tab.');
   if (active() !== second) shortcut(active().querySelector('textarea'), 'PageDown');

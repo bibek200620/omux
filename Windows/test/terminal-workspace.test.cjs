@@ -278,3 +278,81 @@ test('workspace IPC rejects other windows and frames and preserves state when th
   window.emit('closed');
   assert.equal(handlers.size, 0);
 });
+
+test('terminal close confirmation counts live sessions once and leaves cancelled or unrelated shells running', async t => {
+  const dir = temporary(t);
+  const handlers = new Map();
+  const window = new EventEmitter();
+  const frame = { url: APP_URL };
+  const owner = Object.assign(new EventEmitter(), { mainFrame: frame, isDestroyed: () => false, send() {} });
+  window.webContents = owner;
+  const processes = [];
+  const terminals = terminalSessions(owner, {
+    spawn() {
+      const process = {
+        kills: 0,
+        onData() {},
+        onExit(callback) { this.exit = callback; },
+        kill() { this.kills++; this.exit({ exitCode: 0 }); }
+      };
+      processes.push(process);
+      return process;
+    }
+  });
+  const prompts = [];
+  let answer;
+  const stop = attachWorkspace({
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler), removeHandler: name => handlers.delete(name) },
+    dialog: {
+      showMessageBox(parent, options) {
+        assert.equal(parent, window);
+        prompts.push(options);
+        return new Promise(resolve => { answer = response => resolve({ response }); });
+      }
+    },
+    window, userData: dir, terminals
+  });
+  const event = { sender: owner, senderFrame: frame };
+  const start = handlers.get('terminal:start');
+  const confirm = handlers.get('terminal:confirm-close');
+  const close = handlers.get('terminal:close');
+  const ids = Array.from({ length: 4 }, () => randomUUID());
+  const [first, second, other, exited] = ids;
+  for (const id of ids) await start(event, { id, profile: 'cmd', cols: 80, rows: 24 });
+  processes[3].exit({ exitCode: 0 });
+
+  assert.throws(() => confirm({ sender: {}, senderFrame: frame }, [first]), /cannot access/);
+  await assert.rejects(confirm(event, ['invalid']), /Invalid terminal close request/);
+  assert.equal(await confirm(event, [exited]), true);
+  assert.equal(prompts.length, 0);
+
+  const cancel = confirm(event, [first]);
+  assert.equal(await confirm(event, [first]), false);
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(prompts[0].buttons, ['Cancel', 'Close']);
+  assert.equal(prompts[0].defaultId, 0);
+  assert.equal(prompts[0].cancelId, 0);
+  answer(0);
+  assert.equal(await cancel, false);
+  assert.ok(terminals.isLive(first));
+  assert.ok(terminals.isLive(second));
+  assert.deepEqual(processes.map(process => process.kills), [0, 0, 0, 0]);
+
+  const approve = confirm(event, [first, second, first, exited]);
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[1].message, 'Close 2 running terminals?');
+  processes[1].exit({ exitCode: 0 });
+  answer(1);
+  assert.equal(await approve, true);
+  close(event, first);
+  close(event, second);
+  close(event, first);
+  assert.deepEqual(processes.map(process => process.kills), [1, 0, 0, 0]);
+  assert.ok(terminals.isLive(other));
+
+  const pending = confirm(event, [other]);
+  await stop();
+  answer(1);
+  assert.equal(await pending, false);
+  assert.equal(processes[2].kills, 1);
+});
