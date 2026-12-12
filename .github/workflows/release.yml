@@ -157,7 +157,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          mobile_repo=bibek200620/Omnix-App
+          mobile_repo=Omnix-hq/Omnix-App
           mobile_api="https://api.github.com/repos/$mobile_repo/releases/latest"
           mobile_downloads="https://github.com/$mobile_repo/releases/latest"
           mobile_release=$(curl --fail --silent --show-error --retry 2 --max-time 20 \

@@ -22,7 +22,7 @@
 
 ## Part of the Omnix ecosystem
 
-Omux hosts terminals on your Mac. Pair it with [Omnix App](https://github.com/bibek200620/Omnix-App) to reach them from your phone. You can run [Omnix CLI](https://github.com/Omnix-hq/Omnix-CLI) in an Omux terminal and optionally link the CLI to the [hosted Omnix workspace](https://www.omni-x.co.in/). [Explore the Omnix ecosystem](https://www.omni-x.co.in/ecosystem).
+Omux hosts terminals on your Mac. Pair it with [Omnix App](https://github.com/Omnix-hq/Omnix-App) to reach them from your phone. You can run [Omnix CLI](https://github.com/Omnix-hq/Omnix-CLI) in an Omux terminal and optionally link the CLI to the [hosted Omnix workspace](https://www.omni-x.co.in/). [Explore the Omnix ecosystem](https://www.omni-x.co.in/ecosystem).
 
 ## Explore Omux
 
@@ -45,8 +45,8 @@ The 0.1.0 and 0.1.1 Mac downloads use ad-hoc signing and were released without n
 
 On Mac, a blue dot in the toolbar lets you download an update and relaunch from inside Omux. You can also use **Omux → Check for Updates…**. The Omnix-App release page lists the current mobile downloads and their checksums. [In-app updates](docs/app-updates.md)
 
-[omnix-mobile-latest]: https://github.com/bibek200620/Omnix-App/releases/latest
-[omnix-mobile-version]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fbibek200620%2FOmnix-App%2Freleases%2Flatest&query=%24.tag_name&label=Omnix%20Android
+[omnix-mobile-latest]: https://github.com/Omnix-hq/Omnix-App/releases/latest
+[omnix-mobile-version]: https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FOmnix-hq%2FOmnix-App%2Freleases%2Flatest&query=%24.tag_name&label=Omnix%20Android
 
 <details>
 <summary>Build the Mac app from source</summary>

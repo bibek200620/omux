@@ -41,7 +41,7 @@ For a custom feed, publish the signed appcast and the exact notarized ZIP it ref
 
 ## Mobile downloads
 
-Omnix-App publishes the mobile app separately. Use its [latest published release](https://github.com/bibek200620/Omnix-App/releases/latest) for public mobile downloads. Choose the Android APK under **Assets**, then open **Omux** inside the app to pair with your Mac.
+Omnix-App publishes the mobile app separately. Use its [latest published release](https://github.com/Omnix-hq/Omnix-App/releases/latest) for public mobile downloads. Choose the Android APK under **Assets**, then open **Omux** inside the app to pair with your Mac.
 
 When drafting an Omux release, the workflow looks up the current Omnix-App version and checks for an uploaded `omnix-android.apk` or `omnix-android-debug.apk`. The release notes show a version badge and link to the rolling latest-release page. Publish the APK on Omnix-App before preparing the Omux draft so the link leads to a downloadable app.
 
