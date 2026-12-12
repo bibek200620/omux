@@ -100,7 +100,7 @@ The Omnix project is included in the app. If you use a custom Supabase project o
 
 ## Pair a phone
 
-On Android, open the [latest Omnix-App release](https://github.com/bibek200620/Omnix-App/releases/latest) and install the Android APK under **Assets**.
+On Android, open the [latest Omnix-App release](https://github.com/Omnix-hq/Omnix-App/releases/latest) and install the Android APK under **Assets**.
 
 1. On the Mac, open **Mobile Access** and choose **Enable Mobile Access**.
 2. Select the local network or Tailscale address the phone can reach. Choose **Current workspace only** for view-only access to that workspace, or choose access to all workspaces. Full control lets the phone run commands with your Mac account’s permissions.

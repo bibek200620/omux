@@ -17,7 +17,7 @@ only relevant to development tooling and are unnecessary for the installed app.
 Use **Settings → Apps → Installed apps → Omux Windows Preview → Uninstall** to
 remove it. Workspace metadata stays under `%APPDATA%\Omux`.
 
-[Get the Android app on GitHub](https://github.com/bibek200620/Omnix-App/releases/latest)
+[Get the Android app on GitHub](https://github.com/Omnix-hq/Omnix-App/releases/latest)
 
 ## Start a workspace
 
