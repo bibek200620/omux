@@ -117,9 +117,12 @@ Account discovery lists available Macs. Pairing is confirmed on the Mac, and eac
 flowchart LR
     PR["Pull request or main update"] --> CI["Build and test"]
     CI --> Mac["Build and test macOS app"]
+    CI --> Win["Build and test Windows x64 installer"]
     CI --> APK["Build standalone Android APK"]
     Tag["Version tag v*"] --> Pack["Package notarized Mac ZIP and signed appcast"]
-    Pack --> Verify["Attest the Mac ZIP and check both files with SHA-256"]
+    Tag --> Installer["Build and test Windows x64 installer"]
+    Pack --> Verify["Checksum desktop release files"]
+    Installer --> Verify
     Mobile["Latest Omnix-App release"] --> Draft
     Verify --> Draft["Draft GitHub prerelease"]
     Draft --> Review["Maintainer reviews and publishes"]
@@ -127,11 +130,11 @@ flowchart LR
 
 | Workflow | Trigger | Output |
 | --- | --- | --- |
-| [Build and test](.github/workflows/build.yml) | Pull requests, pushes to `main`, or manual run | macOS app and Swift tests, plus the standalone Android debug APK |
+| [Build and test](.github/workflows/build.yml) | Pull requests, pushes to `main`, or manual run | macOS app and Swift tests, Windows x64 installer and verification record, and standalone Android debug APK |
 | [Security regressions](.github/workflows/security-regressions.yml) | Pull requests, pushes to `main`, or manual run | Account-isolation SQL tests against disposable PostgreSQL |
 | [Dependency review](.github/workflows/dependency-review.yml) | Pull requests | Blocks new dependencies with moderate or higher known vulnerabilities |
 | [CodeQL](.github/workflows/codeql.yml) | Pushes to `main`, weekly, or manual run | Swift and Java/Kotlin code scanning |
-| [Package preview release](.github/workflows/release.yml) | A pushed `v*` tag | Notarized Apple Silicon ZIP, signed macOS appcast, checksums, and a link to the latest Omnix-App Android download |
+| [Package preview release](.github/workflows/release.yml) | A pushed `v*` tag | Notarized Apple Silicon ZIP, signed macOS appcast, tested Windows x64 preview installer, checksums, and a link to the latest Omnix-App release |
 
 For new, attested Omux Mac ZIPs, use `gh attestation verify <file> --repo Omnix-hq/omux`. For an older attestation, verify against its original signing repository and provenance; the repository transfer does not re-sign existing archives. Ad-hoc previews without attestations must be checked against their published checksums. Use the checksums published with the [Omnix-App release][omnix-mobile-latest] to verify its APK.
 
@@ -148,15 +151,6 @@ For new, attested Omux Mac ZIPs, use `gh attestation verify <file> --repo Omnix-
 Thanks to everyone who has contributed a merged pull request to Omux.
 
 [View contributor credits and merged PR totals](https://github.com/Omnix-hq/omux/blob/contributor-credits/CONTRIBUTORS.md).
-<!-- CONTRIBUTORS:START -->
-
-| Contributor | Merged PRs |
-| --- | ---: |
-| Thanks, [@fainir](https://github.com/fainir), for your first contribution! | 1 |
-| Thanks, [@mir-ashiq](https://github.com/mir-ashiq), for your first contribution! | 1 |
-| Thanks, [@suirindo](https://github.com/suirindo), for your first contribution! | 1 |
-
-<!-- CONTRIBUTORS:END -->
 
 ## License and credits
 
