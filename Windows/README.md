@@ -6,10 +6,12 @@ the project and layout with fresh shells the next time it opens.
 
 ## Download and install
 
-1. Sign in to GitHub and open a passing [Build and test run](https://github.com/Omnix-hq/omux/actions/workflows/build.yml?query=branch%3Amain) with a **Windows x64 installer and terminal tests** job.
-2. In **Artifacts**, download **omux-windows-x64-preview-…** and extract the ZIP.
-3. Verify the installer with `Get-FileHash .\omux-windows-x64-*-setup.exe -Algorithm SHA256` and compare the result with `SHA256SUMS.txt`.
-4. Run the versioned setup executable and open **Omux** from the Start menu.
+If you installed an earlier preview, quit Omux and uninstall it in Windows
+Settings before installing the new build. Uninstall preserves workspace data.
+
+1. Open [Omux releases](https://github.com/Omnix-hq/omux/releases) and download the Windows x64 setup executable and `SHA256SUMS.txt` from the same release. For a development build, sign in to GitHub, open a passing [Build and test run](https://github.com/Omnix-hq/omux/actions/workflows/build.yml?query=branch%3Amain), and extract its **omux-windows-x64-preview-…** artifact.
+2. Verify the installer with `Get-FileHash .\omux-windows-x64-*-setup.exe -Algorithm SHA256` and compare the result with the matching line in `SHA256SUMS.txt`.
+3. Run the versioned setup executable and open **Omux** from the Start menu.
 
 The preview installer is unsigned. It installs for the current user and includes
 Electron and the Windows terminal runtime. Node.js and administrator access are
@@ -17,7 +19,7 @@ only relevant to development tooling and are unnecessary for the installed app.
 Use **Settings → Apps → Installed apps → Omux Windows Preview → Uninstall** to
 remove it. Workspace metadata stays under `%APPDATA%\Omux`.
 
-[Get the Android app on GitHub](https://github.com/Omnix-hq/Omnix-App/releases/latest)
+[Get the Android app on GitHub](https://github.com/bibek200620/Omnix-App/releases/latest)
 
 ## Start a workspace
 

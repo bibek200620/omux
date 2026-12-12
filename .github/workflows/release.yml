@@ -138,9 +138,12 @@ jobs:
             LICENSE
           if-no-files-found: error
 
+  windows:
+    uses: ./.github/workflows/windows-package.yml
+
   draft:
     name: Create draft release
-    needs: macos
+    needs: [macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -150,16 +153,38 @@ jobs:
         with:
           name: macos-package
           path: release-assets
-      - name: Verify mobile download and create release draft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.windows.outputs.artifact-id }}
+          path: release-assets/windows
+      - name: Verify Windows package and Android download, then create release draft
         working-directory: release-assets
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          shopt -s nullglob
+          installers=(windows/omux-windows-x64-*-setup.exe)
+          if [[ ${#installers[@]} != 1 ]]; then
+            echo "Expected one tested Windows x64 installer." >&2
+            exit 1
+          fi
+          windows_installer=${installers[0]##*/}
+          (
+            cd windows
+            sha256sum --check --strict SHA256SUMS.txt
+            jq -e --arg commit "$GITHUB_SHA" --arg installer "$windows_installer" '
+              .commit == $commit and .installer == $installer
+              and .architecture == "x64" and .installed and .localWebPreview
+              and .restored and .uninstalled and .preservedWorkspace
+            ' windows-verification.json > /dev/null
+          )
+          mv "windows/$windows_installer" windows/windows-verification.json .
+
           mobile_repo=Omnix-hq/Omnix-App
           mobile_api="https://api.github.com/repos/$mobile_repo/releases/latest"
-          mobile_downloads="https://github.com/$mobile_repo/releases/latest"
+          mobile_downloads="https://github.com/bibek200620/Omnix-App/releases/latest"
           mobile_release=$(curl --fail --silent --show-error --retry 2 --max-time 20 \
             "$mobile_api")
           mobile_tag=$(jq -er '
@@ -176,6 +201,12 @@ jobs:
           cat > release-notes.md <<EOF
           The macOS Apple Silicon ZIP contains a Developer ID-signed and notarized app.
 
+          ## Windows
+
+          Download \`$windows_installer\` for Windows 11 x64 and verify it against \`SHA256SUMS.txt\`. This preview installer is unsigned and installs for the current user.
+
+          If you installed an earlier Windows preview, quit Omux and uninstall it in Windows Settings before installing this build. Uninstall preserves your workspace data.
+
           ## Android
 
           [Get the Android app on GitHub]($mobile_downloads) and choose the Android APK under **Assets**. Open **Omux** inside the app to pair with your Mac.
@@ -184,7 +215,8 @@ jobs:
 
           <!-- Omnix-App reported \`$mobile_tag\` as the latest release when this draft was created. -->
           EOF
-          sha256sum omux-macos-arm64.zip appcast.xml > SHA256SUMS.txt
-          gh release create "$TAG" omux-macos-arm64.zip appcast.xml SHA256SUMS.txt LICENSE SwiftTerm-LICENSE.txt Sparkle-LICENSE.txt \
+          sha256sum omux-macos-arm64.zip appcast.xml "$windows_installer" windows-verification.json > SHA256SUMS.txt
+          gh release create "$TAG" omux-macos-arm64.zip appcast.xml "$windows_installer" windows-verification.json \
+            SHA256SUMS.txt LICENSE SwiftTerm-LICENSE.txt Sparkle-LICENSE.txt \
             --verify-tag --draft --prerelease --title "Omux ${TAG#v} preview" --generate-notes \
             --notes-file release-notes.md

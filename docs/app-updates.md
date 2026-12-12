@@ -19,7 +19,7 @@ Before tagging the first update-enabled release, configure these repository secr
 
 Create and back up a dedicated EdDSA key with Sparkle’s `generate_keys` tool. Set the repository Actions **variable** `OMUX_UPDATE_PUBLIC_KEY` to the matching public key from `generate_keys -p`. Keep using the same Sparkle key and Developer ID identity for subsequent releases. Store the private key in the signing environment and a secure backup. [Sparkle signing guide](https://sparkle-project.org/documentation/#3-segue-for-security-concerns)
 
-1. Tag the release to run the packaging workflow. It signs and notarizes the app, creates the final ZIP, and generates and verifies `appcast.xml` with release notes from the tagged commits. The draft contains both files, and the appcast points to the ZIP for that specific tag. [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+1. Tag the release to run the packaging workflow. It signs and notarizes the Mac app, generates and verifies `appcast.xml`, and builds and tests the Windows installer from the same tag. The draft contains both desktop packages, the appcast, the Windows verification record, and checksums. The appcast points to the Mac ZIP for that specific tag. [Apple’s notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
 2. Test the download on a clean Mac. To test the update before exposing it to users, build a copy of the preceding release with an isolated HTTPS feed. Serve the candidate ZIP and a signed appcast that points to it on that HTTPS host. Verify the blue dot, deferring, downloading, and relaunching before promoting the public draft.
 3. When ready to offer the update to installed copies, open the GitHub release draft, confirm it contains `appcast.xml` and `omux-macos-arm64.zip`, clear **Set as a pre-release**, select **Set as the latest release**, and publish. The app checks `/releases/latest/download/appcast.xml` on the repository. Drafts and prereleases stay outside that feed. [GitHub release links](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
 
@@ -39,13 +39,17 @@ New release builds derive their feed URL from the current GitHub repository: `ht
 
 For a custom feed, publish the signed appcast and the exact notarized ZIP it references at the configured HTTPS URLs.
 
+## Windows preview
+
+Confirm the draft includes the Windows x64 setup executable and that its SHA-256 matches the corresponding line in `SHA256SUMS.txt`. Test install, launch, workspace restore, and uninstall on a clean Windows 11 x64 machine using the [Windows verification guide](../Windows/README.md#verify-the-preview). The preview installer is unsigned. Users install new Windows versions manually.
+
 ## Mobile downloads
 
-Omnix-App publishes the mobile app separately. Use its [latest published release](https://github.com/Omnix-hq/Omnix-App/releases/latest) for public mobile downloads. Choose the Android APK under **Assets**, then open **Omux** inside the app to pair with your Mac.
+Omnix-App publishes the mobile app separately. [Get the Android app on GitHub](https://github.com/bibek200620/Omnix-App/releases/latest) and choose the Android APK under **Assets**. Open **Omux** inside the app to pair with your Mac.
 
 When drafting an Omux release, the workflow looks up the current Omnix-App version and checks for an uploaded `omnix-android.apk` or `omnix-android-debug.apk`. The release notes show a version badge and link to the rolling latest-release page. Publish the APK on Omnix-App before preparing the Omux draft so the link leads to a downloadable app.
 
-Omux release assets and checksums cover the macOS package and appcast. The [standalone Android build](../Android/README.md) is available for local development and CI.
+Omux release assets and checksums cover the desktop packages and their supporting files. The [standalone Android build](../Android/README.md) is available for local development and CI.
 
 If you installed a standalone Omux APK from an older release, install Omnix separately and pair it with your Mac. The apps have different Android package IDs. Older standalone builds that require an exact pre-transfer GitHub asset URL may reject canonical post-transfer update metadata; use the documented Omnix App download path instead. Do not relax package-signature or checksum verification.
 
