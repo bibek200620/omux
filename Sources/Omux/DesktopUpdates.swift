@@ -6,7 +6,7 @@ import Sparkle
 @Observable
 final class DesktopUpdates: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
     private static let pendingUpdateKey = "DesktopUpdatePendingForBuild"
-    private static let releasesURL = URL(string: "https://github.com/bibek200620/omux/releases")!
+    private static let releasesURL = URL(string: "https://github.com/Omnix-hq/omux/releases")!
 
     private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     private let defaults = UserDefaults.standard

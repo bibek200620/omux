@@ -33,6 +33,10 @@ OMUX_VERSION=0.2.0 OMUX_BUILD_NUMBER=2 \
   ./scripts/build-app.sh release
 ```
 
+### Repository ownership transfer
+
+New release builds derive their feed URL from the current GitHub repository: `https://github.com/Omnix-hq/omux/releases/latest/download/appcast.xml`. Keep the original repository redirect, Developer ID identity, Sparkle key pair, bundle identifier and increasing build numbers. Before publishing an update, test an older installed update-enabled build against the redirected feed as well as the new feed. Do not re-sign or replace historical release assets simply because ownership changed.
+
 For a custom feed, publish the signed appcast and the exact notarized ZIP it references at the configured HTTPS URLs.
 
 ## Mobile downloads
@@ -43,7 +47,7 @@ When drafting an Omux release, the workflow looks up the current Omnix-App versi
 
 Omux release assets and checksums cover the macOS package and appcast. The [standalone Android build](../Android/README.md) is available for local development and CI.
 
-If you installed a standalone Omux APK from an older release, install Omnix separately and pair it with your Mac. The apps have different Android package IDs.
+If you installed a standalone Omux APK from an older release, install Omnix separately and pair it with your Mac. The apps have different Android package IDs. Older standalone builds that require an exact pre-transfer GitHub asset URL may reject canonical post-transfer update metadata; use the documented Omnix App download path instead. Do not relax package-signature or checksum verification.
 
 ## iPhone
 
