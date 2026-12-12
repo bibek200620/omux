@@ -26,6 +26,7 @@
   for (const control of workspaceControls) control.disabled = true;
   let workspace;
   let refreshingProfiles = false;
+  let closingTerminals = false;
   const activeTab = () => workspace.tabs.find(tab => tab.id === workspace.active);
   const leaves = tree => tree.id ? [tree] : [...leaves(tree.first), ...leaves(tree.second)];
 
@@ -154,14 +155,17 @@
     const pane = { element, view, title, status: paneMessage, terminal, fit, model, session: null };
     pane.retry = button('Restart Shell', () => { startPane(pane); terminal.focus(); });
     pane.retry.hidden = true;
-    const close = button('Close', () => closePane(model.id));
+    const close = button('Close', () => requestClose(activeTab(), model.id));
     close.setAttribute('aria-label', `Close ${shellName(model.profile)} pane`);
     close.setAttribute('aria-keyshortcuts', 'Control+Shift+W');
     close.title = 'Close active pane (Ctrl+Shift+W)';
     header.append(title, paneMessage, pane.retry, close);
     element.append(header, view);
-    element.addEventListener('focusin', () => selectPane(model.id));
-    element.addEventListener('pointerdown', () => selectPane(model.id));
+    function selectFromPane(event) {
+      if (!close.contains(event.target)) selectPane(model.id);
+    }
+    element.addEventListener('focusin', selectFromPane);
+    element.addEventListener('pointerdown', selectFromPane);
     terminal.onData(value => {
       if (pane.session) {
         // Keep Unicode intact even when a pasted block needs multiple writes.
@@ -240,7 +244,7 @@
     return { id: crypto.randomUUID(), active: tree.id, tree };
   }
 
-  function closeTab(tab) {
+  function removeTab(tab) {
     leaves(tab.tree).forEach(disposePane);
     const index = workspace.tabs.indexOf(tab);
     workspace.tabs.splice(index, 1);
@@ -250,9 +254,7 @@
     save();
   }
 
-  function closePane(id) {
-    const tab = activeTab();
-    if (tab.tree.id) { closeTab(tab); return; }
+  function removePane(tab, id) {
     function remove(tree) {
       if (tree.id) return tree.id === id ? null : tree;
       const first = remove(tree.first);
@@ -264,6 +266,27 @@
     if (tab.active === id) tab.active = leaves(tab.tree)[0].id;
     render();
     save();
+  }
+
+  async function requestClose(tab, paneID) {
+    if (closingTerminals) return;
+    const tree = tab.tree;
+    const targets = leaves(tree).filter(pane => paneID === undefined || pane.id === paneID);
+    if (!targets.length) return;
+    const snapshot = targets.map(({ id }) => ({ id, session: panes.get(id)?.session }));
+    const ids = snapshot.map(target => target.session).filter(Boolean);
+    closingTerminals = true;
+    try {
+      if (ids.length && !await api.terminal.confirmClose(ids)) return;
+      if (!workspace.tabs.includes(tab) || tab.tree !== tree) return;
+      if (snapshot.some(({ id, session }) => {
+        const current = panes.get(id)?.session;
+        return current && current !== session;
+      })) return;
+      if (paneID === undefined || tree.id) removeTab(tab);
+      else removePane(tab, paneID);
+    } catch (error) { report(error); }
+    finally { closingTerminals = false; }
   }
 
   function splitPane(axis) {
@@ -306,7 +329,7 @@
       item.className = 'tab';
       const select = button(`Terminal ${index + 1}`, () => selectTab(tab));
       select.setAttribute('aria-current', String(tab.id === workspace.active));
-      const close = button('×', () => closeTab(tab));
+      const close = button('×', () => requestClose(tab));
       close.setAttribute('aria-label', `Close terminal tab ${index + 1}`);
       item.append(select, close);
       return item;
@@ -358,7 +381,7 @@
     ['t', () => byId('new-tab').click()],
     ['d', () => byId('split-right').click()],
     ['e', () => byId('split-down').click()],
-    ['w', () => closePane(activeTab().active)]
+    ['w', () => requestClose(activeTab(), activeTab().active)]
   ]);
   document.addEventListener('keydown', event => {
     if (!workspace || !event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.defaultPrevented) return;

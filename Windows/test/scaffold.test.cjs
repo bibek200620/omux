@@ -264,6 +264,8 @@ test('preload exposes fixed workspace, terminal, and preview operations', () => 
   assert.deepEqual(Object.keys(bridge.value).sort(), ['electronVersion', 'platform', 'preview', 'terminal', 'workspace']);
   bridge.value.terminal.write('fixture', 'echo hello');
   assert.deepEqual(calls, [['terminal:write', 'fixture', 'echo hello']]);
+  bridge.value.terminal.confirmClose(['terminal']);
+  assert.deepEqual(calls.at(-1), ['terminal:confirm-close', ['terminal']]);
   bridge.value.preview.open('http://localhost:3000');
   assert.deepEqual(calls.at(-1), ['preview:open', 'http://localhost:3000']);
   assert.equal(Object.isFrozen(bridge.value), true);

@@ -86,6 +86,7 @@ function terminalSessions(owner, {
       }
     },
     hasLive: () => live.size > 0,
+    isLive: id => live.has(id),
     write(id, value) {
       if (typeof value !== 'string' || value.length > 64 * 1024) return;
       live.get(id)?.process?.write(value);
