@@ -122,6 +122,14 @@
     for (const [id, pane] of panes) pane.element.classList.toggle('selected', id === active);
   }
 
+  function selectPane(id) {
+    const tab = activeTab();
+    if (tab.active === id) return;
+    tab.active = id;
+    markSelected();
+    save();
+  }
+
   function createPane(model) {
     const element = document.createElement('section');
     element.className = 'terminal-pane';
@@ -152,19 +160,8 @@
     close.title = 'Close active pane (Ctrl+Shift+W)';
     header.append(title, paneMessage, pane.retry, close);
     element.append(header, view);
-    element.addEventListener('focusin', () => {
-      if (activeTab().active === model.id) return;
-      activeTab().active = model.id;
-      markSelected();
-      save();
-    });
-    element.addEventListener('pointerdown', () => {
-      if (activeTab().active !== model.id) {
-        activeTab().active = model.id;
-        markSelected();
-        save();
-      }
-    });
+    element.addEventListener('focusin', () => selectPane(model.id));
+    element.addEventListener('pointerdown', () => selectPane(model.id));
     terminal.onData(value => {
       if (pane.session) {
         // Keep Unicode intact even when a pasted block needs multiple writes.
@@ -299,6 +296,7 @@
     const items = leaves(tab.tree);
     const index = items.findIndex(pane => pane.id === tab.active);
     const next = items[(index + offset + items.length) % items.length];
+    selectPane(next.id);
     panes.get(next.id)?.terminal.focus();
   }
 

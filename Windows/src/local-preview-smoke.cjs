@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
 const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
 
 async function waitFor(window, state) {
   await window.webContents.executeJavaScript(`(async () => {
@@ -59,7 +60,11 @@ async function verifyLocalPreview(window) {
       return { besideTerminal: panes.right <= preview.left, width: preview.width, left: preview.left };
     })()`);
     assert.ok(surface.besideTerminal && surface.width > 0, 'The preview is beside the terminal.');
-    assert.ok(view.getVisible() && view.getBounds().x >= Math.floor(surface.left), 'The native view is visible in the preview area.');
+    // The page can finish loading before the renderer reports its first surface bounds.
+    const visibleInPane = () => view.getVisible() && view.getBounds().x >= Math.floor(surface.left);
+    const boundsDeadline = Date.now() + 5_000;
+    while (!visibleInPane() && Date.now() < boundsDeadline) await delay(50);
+    assert.ok(visibleInPane(), 'The native view is visible in the preview area.');
     assert.notEqual(view.webContents.session, window.webContents.session, 'The preview uses a separate session.');
     const isolated = await view.webContents.executeJavaScript(`({
       page: document.querySelector('#probe')?.textContent,
@@ -84,13 +89,14 @@ async function verifyLocalPreview(window) {
     await submit(window, 'http://127.0.0.1:' + port);
     await waitFor(window, 'ready');
     assert.match(view.webContents.getURL(), /^http:\/\/127\.0\.0\.1:/);
+    view.webContents.focus();
     await window.webContents.executeJavaScript(`(async () => {
       document.querySelector('#close-preview').click();
       for (let attempt = 0; attempt < 50; attempt++) {
-        if (document.querySelector('#local-preview').hidden) return;
+        if (document.querySelector('#local-preview').hidden && document.activeElement?.id === 'show-preview') return;
         await new Promise(resolve => setTimeout(resolve, 50));
       }
-      throw new Error('Preview did not close.');
+      throw new Error('Preview did not close and return focus to its launcher.');
     })()`);
     assert.equal(window.contentView.children.some(child => !originalChildren.has(child)), false, 'The preview view is detached after Close.');
     console.log('[Omux web preview test] PASS loopback, reload, redirect, isolation, and close.');
