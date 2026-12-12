@@ -132,16 +132,17 @@ function createLocalPreview({ window, session, WebContentsView }) {
     });
   }
 
-  function close() {
-    if (!view) return;
+  function disposeView() {
+    if (!view) return false;
     const current = view;
     view = undefined;
     address = undefined;
     if (!window.isDestroyed()) window.contentView.removeChildView(current);
     if (!current.webContents.isDestroyed()) current.webContents.close();
+    return true;
   }
-  window.once('closed', close);
-  owner.once('render-process-gone', close);
+  window.once('closed', disposeView);
+  owner.once('render-process-gone', disposeView);
   window.on('resize', position);
   return {
     open(value) {
@@ -150,7 +151,9 @@ function createLocalPreview({ window, session, WebContentsView }) {
       load(url.href);
     },
     reload() { if (address) load(address); },
-    close,
+    close() {
+      if (disposeView() && !owner.isDestroyed()) owner.focus();
+    },
     setBounds(rect) {
       bounds = rect;
       position();

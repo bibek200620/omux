@@ -30,7 +30,10 @@ test('native preview bounds stay within the host content area', () => {
 test('the view uses an isolated session and closes cleanly after retry and a blocked redirect', () => {
   const events = [];
   const children = new Set();
-  const owner = Object.assign(new EventEmitter(), { send: (...args) => events.push(args), isDestroyed: () => false });
+  let focusCount = 0;
+  const owner = Object.assign(new EventEmitter(), {
+    send: (...args) => events.push(args), isDestroyed: () => false, focus: () => { focusCount++; }
+  });
   const window = Object.assign(new EventEmitter(), {
     webContents: owner, isDestroyed: () => false, getContentSize: () => [700, 480],
     contentView: { addChildView: view => children.add(view), removeChildView: view => children.delete(view) }
@@ -87,7 +90,12 @@ test('the view uses an isolated session and closes cleanly after retry and a blo
   assert.equal(events.at(-1)[1].state, 'blocked');
   partition.webRequest.check({ url: 'https://example.invalid/a.js', resourceType: 'script' },
     result => assert.deepEqual(result, { cancel: true }));
-  window.emit('closed');
+  preview.close();
   assert.equal(children.size, 0);
   assert.equal(contents.closed, true);
+  assert.equal(focusCount, 1);
+  preview.open('http://localhost:3000/');
+  window.emit('closed');
+  assert.equal(children.size, 0);
+  assert.equal(focusCount, 1);
 });

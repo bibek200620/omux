@@ -33,6 +33,13 @@ async function exerciseLayout(restoring) {
     }));
     if (!handled) throw new Error(`The workspace shortcut Ctrl+${shiftKey ? 'Shift+' : ''}${key} was not handled.`);
   }
+  async function waitForPaneFocus(pane, description) {
+    await waitFor(description, async () => {
+      if (active() !== pane || document.activeElement !== pane.querySelector('textarea')) return false;
+      const layout = await window.omux.workspace.load();
+      return layout.tabs.find(tab => tab.id === layout.active)?.active === pane.dataset.pane;
+    });
+  }
 
   await waitFor('Start both shell profiles', () => panes().length === (restoring ? 2 : 1) &&
     panes().every(pane => pane.dataset.state === 'running'));
@@ -65,13 +72,9 @@ async function exerciseLayout(restoring) {
     panes().length === 2 && active()?.dataset.profile === 'cmd' && active().dataset.state === 'running');
   const second = active();
   shortcut(second.querySelector('textarea'), 'PageUp');
-  if (active() !== first || document.activeElement !== first.querySelector('textarea')) {
-    throw new Error('The previous-pane shortcut did not focus PowerShell.');
-  }
+  await waitForPaneFocus(first, 'The previous-pane shortcut focuses and selects PowerShell');
   shortcut(first.querySelector('textarea'), 'PageDown');
-  if (active() !== second || document.activeElement !== second.querySelector('textarea')) {
-    throw new Error('The next-pane shortcut did not focus Command Prompt.');
-  }
+  await waitForPaneFocus(second, 'The next-pane shortcut focuses and selects Command Prompt');
   input(second, 'echo OMUX-^CMD');
   await waitFor('Receive Command Prompt output', () => output(second).includes('OMUX-CMD'));
   if (output(first).includes('OMUX-CMD')) throw new Error('Command Prompt output reached the PowerShell pane.');
@@ -104,10 +107,8 @@ async function exerciseLayout(restoring) {
   if (panes().length !== 1) throw new Error('The next-tab shortcut did not select the new tab.');
   shortcut(active().querySelector('textarea'), 'W');
   if (tabs().length !== 1 || panes()[0] !== first) throw new Error('The close shortcut did not close the last pane and its tab.');
-  await waitFor('Restore the active pane selection', async () => {
-    second.querySelector('textarea').focus();
-    return (await window.omux.workspace.load()).tabs[0].active === second.dataset.pane;
-  });
+  if (active() !== second) shortcut(active().querySelector('textarea'), 'PageDown');
+  await waitForPaneFocus(second, 'Save the active Command Prompt pane for workspace restore');
   return { restored: false };
 }
 
