@@ -182,6 +182,7 @@ public final class SessionHub {
 
     public func unregister(_ id: UUID) {
         guard let endpoint = endpoints.removeValue(forKey: id) else { return }
+        receipts.removeAll { $0.terminal == id }
         emit(.closed, info: endpoint.info)
     }
 
@@ -203,6 +204,13 @@ public final class SessionHub {
     private func visibleInfo(_ info: TerminalSessionInfo) -> TerminalSessionInfo {
         var visible = info
         if acceptsAttachment(to: info.id) { visible.supportsAttachments = true }
+        if !visible.isRunning {
+            visible.activity = nil
+            visible.attentionID = nil
+            visible.codexAction = nil
+            visible.requiresMacReview = nil
+            return visible
+        }
         if info.activity == .blocked, let id = info.attentionID,
            receipts.contains(where: { $0.terminal == info.id && $0.attention == id }) {
             visible.attentionID = nil

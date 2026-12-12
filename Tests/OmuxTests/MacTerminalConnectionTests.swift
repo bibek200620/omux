@@ -87,6 +87,71 @@ import Testing
         try await fixture.send("exit", using: first, step: "End the disposable shell")
         _ = try await waitFor("Wait for the disposable shell to exit") { fixture.shell.isRunning ? nil : true }
     }
+
+    @Test func terminalStatusMatchesBetweenDesktopAndConnectedClient() async throws {
+        let fixture = try MacTerminalConnectionFixture()
+        let client = RemoteTerminalClient()
+        defer {
+            client.disconnect()
+            fixture.close()
+        }
+
+        let invitation = try await fixture.start()
+        _ = try await pair(client, to: invitation, on: fixture.host)
+
+        // 1. Running state
+        let runningListed = try await fixture.listShell(using: client, step: "Read running shell from session list")
+        let runningSnapshot = try await client.screen(for: fixture.shell.id)
+        #expect(fixture.shell.isRunning)
+        #expect(fixture.shell.activity == nil)
+        #expect(runningListed.isRunning == true)
+        #expect(runningListed.activity == nil)
+        #expect(runningListed.attentionID == nil)
+        #expect(runningListed.requiresMacReview == nil)
+        #expect(runningSnapshot.session == runningListed)
+
+        // 2. Waiting for input (.blocked)
+        fixture.shell.reportActivity(.blocked, newEvent: true)
+        let blockedListed = try await waitFor("Wait for blocked state in session list") {
+            let listed = try await fixture.listShell(using: client, step: "Check blocked shell")
+            return listed.activity == .blocked ? listed : nil
+        }
+        let blockedSnapshot = try await client.screen(for: fixture.shell.id)
+        #expect(fixture.shell.activity == .blocked)
+        #expect(blockedListed.isRunning == true)
+        #expect(blockedListed.attentionID != nil)
+        #expect(blockedSnapshot.session == blockedListed)
+
+        // 3. Prompt answered from connected client
+        try await fixture.send("printf 'OMUX_ANSWERED\\n'", using: client, step: "Answer waiting prompt from client")
+        _ = try await fixture.snapshot(from: client, step: "Wait for prompt answer output") { $0 == "OMUX_ANSWERED" }
+        let workingListed = try await waitFor("Wait for blocked state to clear") {
+            let listed = try await fixture.listShell(using: client, step: "Check cleared waiting state")
+            return listed.activity == .working ? listed : nil
+        }
+        let workingSnapshot = try await client.screen(for: fixture.shell.id)
+        #expect(fixture.shell.activity == .working)
+        #expect(workingListed.isRunning == true)
+        #expect(workingListed.attentionID == nil)
+        #expect(workingSnapshot.session == workingListed)
+
+        // 4. Exited state (clearing waiting/review state on exit)
+        fixture.shell.reportActivity(.blocked, newEvent: true)
+        try await fixture.send("exit 0", using: client, step: "Exit disposable shell")
+        let exitedListed = try await waitFor("Wait for exited state in session list") {
+            let listed = try await fixture.listShell(using: client, step: "Check exited shell")
+            return !listed.isRunning ? listed : nil
+        }
+        let exitedSnapshot = try await client.screen(for: fixture.shell.id)
+        #expect(!fixture.shell.isRunning)
+        #expect(fixture.shell.activity == nil)
+        #expect(exitedListed.isRunning == false)
+        #expect(exitedListed.activity == nil)
+        #expect(exitedListed.attentionID == nil)
+        #expect(exitedListed.codexAction == nil)
+        #expect(exitedListed.requiresMacReview == nil)
+        #expect(exitedSnapshot.session == exitedListed)
+    }
 }
 
 @MainActor
